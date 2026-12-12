@@ -73,11 +73,13 @@ export function EditableText({
 export function CopyButton({
   getText,
   label,
+  copiedLabel = 'Copied',
   variant = 'solid',
   className,
 }: {
   getText: () => string
   label: string
+  copiedLabel?: string
   variant?: 'solid' | 'outline'
   className?: string
 }) {
@@ -102,7 +104,7 @@ export function CopyButton({
       type="button"
       onClick={copy}
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         variant === 'solid'
           ? 'bg-primary text-primary-foreground hover:bg-primary/90'
           : 'border border-border bg-card text-foreground hover:bg-secondary',
@@ -110,7 +112,7 @@ export function CopyButton({
       )}
     >
       {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-      <span aria-live="polite">{copied ? 'Copied' : label}</span>
+      <span aria-live="polite">{copied ? copiedLabel : label}</span>
     </button>
   )
 }

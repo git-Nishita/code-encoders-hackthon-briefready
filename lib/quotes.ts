@@ -63,12 +63,14 @@ export interface HighlightSpan {
   end: number
   kind: HighlightKind
   label: string
+  id?: string
 }
 
 export interface TextSegment {
   text: string
   kind?: HighlightKind
   label?: string
+  id?: string
 }
 
 const PRIORITY: Record<HighlightKind, number> = { risk: 3, unclear: 2, confirmed: 1 }
@@ -87,12 +89,12 @@ export function segmentText(source: string, spans: HighlightSpan[]): TextSegment
   let currentOwner: HighlightSpan | null = owner[0]
   for (let i = 0; i < source.length; i++) {
     if (owner[i] !== currentOwner) {
-      segments.push({ text: buffer, kind: currentOwner?.kind, label: currentOwner?.label })
+      segments.push({ text: buffer, kind: currentOwner?.kind, label: currentOwner?.label, id: currentOwner?.id })
       buffer = ''
       currentOwner = owner[i]
     }
     buffer += source[i]
   }
-  segments.push({ text: buffer, kind: currentOwner?.kind, label: currentOwner?.label })
+  segments.push({ text: buffer, kind: currentOwner?.kind, label: currentOwner?.label, id: currentOwner?.id })
   return segments
 }

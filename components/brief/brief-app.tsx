@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ClipboardList, FileText, MessageCircleQuestion, RotateCcw, ShieldCheck } from 'lucide-react'
 import type { Branding, BriefResult } from '@/lib/brief-types'
 import { composeAll } from '@/lib/compose'
@@ -29,6 +29,8 @@ export function BriefApp() {
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<BriefResult | null>(null)
   const [tab, setTab] = useState<TabId>('understanding')
+  const [activeRequirementId, setActiveRequirementId] = useState<string | null>(null)
+  const [loadingStage, setLoadingStage] = useState(0)
   const [branding, setBranding] = useState<Branding>({
     studio: '',
     email: '',
@@ -37,6 +39,15 @@ export function BriefApp() {
   })
   const resultsRef = useRef<HTMLElement>(null)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
+
+  useEffect(() => {
+    if (!loading) {
+      setLoadingStage(0)
+      return
+    }
+    const timer = window.setInterval(() => setLoadingStage((stage) => Math.min(stage + 1, 2)), 1800)
+    return () => window.clearInterval(timer)
+  }, [loading])
 
   async function build() {
     setLoading(true)
@@ -79,6 +90,8 @@ export function BriefApp() {
         changes: undefined,
       }
     : null
+  const confirmedCount = result?.requirements.filter((r) => r.status === 'confirmed').length ?? 0
+  const clarityScore = result?.requirements.length ? Math.round((confirmedCount / result.requirements.length) * 100) : 0
 
   return (
     <>
@@ -111,12 +124,42 @@ export function BriefApp() {
           onAttachmentChange={setAttachment}
           onSubmit={build}
           loading={loading}
+          loadingStage={loadingStage}
           error={error}
         />
       </section>
 
       {result && counts && (
         <section ref={resultsRef} aria-labelledby="audit-title" className="mx-auto max-w-7xl scroll-mt-20 px-4 pt-16 md:px-8">
+          <div className="mb-6 rounded-3xl border border-accent/25 bg-accent/5 p-5 md:p-6">
+            <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+              <div className="flex items-center gap-4">
+                <div className="relative flex size-16 shrink-0 items-center justify-center">
+                  <svg viewBox="0 0 60 60" className="absolute inset-0 size-full -rotate-90" aria-hidden="true">
+                    <circle cx="30" cy="30" r="26" fill="none" stroke="currentColor" strokeWidth="4" className="text-secondary" />
+                    <circle cx="30" cy="30" r="26" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeDasharray="163.36" strokeDashoffset={`${163.36 * (1 - clarityScore / 100)}`} className="text-accent transition-all duration-500" />
+                  </svg>
+                  <span className="font-serif text-xl font-semibold">{clarityScore}%</span>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Scope clarity audit</p>
+                  <h2 className="mt-1 font-serif text-2xl tracking-tight">How clear is the scope?</h2>
+                  <div className="mt-2 h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-secondary">
+                    <div className="h-full rounded-full bg-accent transition-all duration-500" style={{ width: `${clarityScore}%` }} />
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {(['confirmed', 'unclear', 'missing'] as const).map((status) => {
+                  const count = result.requirements.filter((r) => r.status === status).length
+                  const tone = status === 'confirmed' ? 'text-confirmed border-confirmed/30 bg-confirmed/10' : status === 'unclear' ? 'text-unclear border-unclear/30 bg-unclear/10' : 'text-muted-foreground border-border bg-secondary/60'
+                  const label = status.charAt(0).toUpperCase() + status.slice(1)
+                  return <span key={status} className={cn('rounded-full border px-3 py-1.5 text-xs font-semibold transition-all duration-200', tone)}>{count} {label}</span>
+                })}
+              </div>
+            </div>
+          </div>
+
           <div className="flex flex-col gap-4 border-b border-border pb-6 md:flex-row md:items-end md:justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">02 · Audit</p>
@@ -145,7 +188,7 @@ export function BriefApp() {
 
           <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
             <aside className="lg:sticky lg:top-24 lg:self-start">
-              <OriginalRequest result={result} />
+              <OriginalRequest result={result} activeRequirementId={activeRequirementId} onActivate={setActiveRequirementId} />
             </aside>
 
             <div className="flex min-w-0 flex-col gap-6">
@@ -166,7 +209,7 @@ export function BriefApp() {
                       onClick={() => setTab(t.id)}
                       onKeyDown={(e) => onTabKey(e, i)}
                       className={cn(
-                        'inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors',
+                        'inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all duration-200',
                         tab === t.id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
                       )}
                     >
@@ -181,7 +224,7 @@ export function BriefApp() {
               </div>
 
               <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="pb-8">
-                {tab === 'understanding' && <UnderstandingTab result={result} update={update} />}
+                {tab === 'understanding' && <UnderstandingTab result={result} update={update} activeRequirementId={activeRequirementId} onActivate={setActiveRequirementId} />}
                 {tab === 'brief' && <DraftBriefTab result={result} update={update} branding={branding} setBranding={setBranding} />}
                 {tab === 'questions' && <QuestionsTab result={result} update={update} branding={branding} />}
                 {tab === 'changes' && <ChangeRequestTab result={result} branding={branding} />}

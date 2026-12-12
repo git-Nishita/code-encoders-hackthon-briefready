@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { ArrowRight, FileText, ImageIcon, Loader2, Mic, Paperclip, Sparkles, Square, X } from 'lucide-react'
+import { ArrowRight, FileText, ImageIcon, Layers3, Mic, Paperclip, Palette, ShoppingBag, Sparkles, Square, X } from 'lucide-react'
 import { SAMPLES } from '@/lib/samples'
 import { cn } from '@/lib/utils'
 
@@ -30,6 +30,7 @@ export function IntakePanel({
   onAttachmentChange,
   onSubmit,
   loading,
+  loadingStage,
   error,
 }: {
   text: string
@@ -38,6 +39,7 @@ export function IntakePanel({
   onAttachmentChange: (a: Attachment | null) => void
   onSubmit: () => void
   loading: boolean
+  loadingStage: number
   error: string | null
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
@@ -81,11 +83,18 @@ export function IntakePanel({
   }
 
   const canSubmit = (text.trim().length > 0 || attachment) && !loading && !recording
+  const hasContent = text.trim().length > 0 || Boolean(attachment)
   const AttachIcon = attachment?.mediaType.startsWith('image') ? ImageIcon : attachment?.mediaType.startsWith('audio') ? Mic : FileText
   const shownError = localError ?? error
+  const stages = [
+    'Scanning exact client wording...',
+    'Flagging vague adjectives & assumptions...',
+    'Auditing missing scope & drafting client questions...',
+  ]
+  const sampleIcons = [Layers3, ShoppingBag, Palette]
 
   return (
-    <div className="flex flex-col gap-5 rounded-3xl border border-border bg-card p-5 shadow-[0_1px_2px_rgba(40,30,20,0.04)] md:p-7">
+    <div className="group/intake flex flex-col gap-5 rounded-3xl border border-white/10 bg-card p-5 shadow-[0_1px_2px_rgba(40,30,20,0.04)] transition-all duration-200 focus-within:border-accent/45 focus-within:shadow-[0_0_32px_rgba(217,138,108,0.13)] md:p-7">
       <div>
         <label htmlFor="request" className="sr-only">
           Client request
@@ -99,7 +108,7 @@ export function IntakePanel({
           }}
           maxLength={12000}
           placeholder="Paste the client's message here — typos, emojis and all."
-          className="min-h-56 w-full resize-y rounded-2xl border border-input bg-background/60 p-4 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+          className="min-h-56 w-full resize-y rounded-2xl border border-input bg-background/60 p-4 text-[15px] leading-relaxed outline-none transition-all duration-200 placeholder:text-muted-foreground focus-visible:border-accent/60 focus-visible:ring-2 focus-visible:ring-accent/20"
         />
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <span>Or attach:</span>
@@ -119,7 +128,7 @@ export function IntakePanel({
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-foreground transition-colors hover:bg-secondary"
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-foreground transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/35 hover:bg-secondary"
           >
             <Paperclip className="size-3.5" aria-hidden />
             Screenshot, PDF or audio
@@ -129,7 +138,7 @@ export function IntakePanel({
             onClick={toggleRecording}
             aria-pressed={recording}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 transition-colors',
+              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 transition-all duration-200',
               recording ? 'border-risk/40 bg-risk/10 text-risk' : 'border-border bg-card text-foreground hover:bg-secondary',
             )}
           >
@@ -146,7 +155,7 @@ export function IntakePanel({
             <button
               type="button"
               onClick={() => onAttachmentChange(null)}
-              className="rounded-full p-1 text-muted-foreground hover:bg-card hover:text-foreground"
+              className="rounded-full p-1 text-muted-foreground transition-all duration-200 hover:bg-card hover:text-foreground"
               aria-label="Remove attachment"
             >
               <X className="size-4" />
@@ -158,7 +167,9 @@ export function IntakePanel({
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Or load a sample inquiry</p>
         <div className="mt-2.5 flex flex-wrap gap-2">
-          {SAMPLES.map((s) => (
+          {SAMPLES.map((s, index) => {
+            const SampleIcon = sampleIcons[index] ?? Sparkles
+            return (
             <button
               key={s.label}
               type="button"
@@ -168,15 +179,16 @@ export function IntakePanel({
                 setActiveSample(s.label)
               }}
               className={cn(
-                'rounded-full border px-4 py-2 text-sm transition-colors',
+                'group inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md',
                 activeSample === s.label
                   ? 'border-primary bg-primary text-primary-foreground'
                   : 'border-border bg-card text-foreground hover:bg-secondary',
               )}
             >
-              {s.label}
+              <SampleIcon className="size-3.5 transition-transform duration-200 group-hover:rotate-[-8deg]" aria-hidden />
+              {s.label}<ArrowRight className="size-3 opacity-50 transition-all duration-200 group-hover:translate-x-0.5 group-hover:opacity-100" aria-hidden />
             </button>
-          ))}
+          )})}
         </div>
       </div>
 
@@ -185,12 +197,25 @@ export function IntakePanel({
           type="button"
           onClick={onSubmit}
           disabled={!canSubmit}
-          className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-primary px-6 font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+          className={cn('inline-flex h-12 items-center justify-center gap-2 rounded-full px-6 font-bold transition-all duration-200 disabled:cursor-not-allowed', hasContent ? 'bg-[#D98A6C] text-[#14110F] shadow-[0_5px_18px_rgba(217,138,108,0.18)] hover:-translate-y-0.5 hover:bg-[#e59a7c] hover:shadow-[0_8px_24px_rgba(217,138,108,0.28)]' : 'bg-secondary text-muted-foreground')}
         >
-          {loading ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Sparkles className="size-4" aria-hidden />}
-          {loading ? 'Reading every word…' : 'Build the brief'}
+          {loading ? <span className="size-4 animate-pulse rounded-full border-2 border-[#14110F]/30 border-t-[#14110F]" aria-hidden /> : <Sparkles className="size-4" aria-hidden />}
+          {loading ? 'Building your brief…' : 'Build the brief'}
           {!loading && <ArrowRight className="size-4" aria-hidden />}
         </button>
+        {loading && (
+          <div role="status" aria-live="polite" className="rounded-2xl border border-accent/20 bg-accent/5 px-4 py-3">
+            <div className="mb-2 flex items-center justify-between gap-3 text-xs font-medium text-foreground">
+              <span>{stages[loadingStage]}</span><span className="text-muted-foreground">0{loadingStage + 1} / 03</span>
+            </div>
+            <div role="progressbar" aria-label="Brief analysis progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={[28, 64, 92][loadingStage]} className="h-1.5 overflow-hidden rounded-full bg-secondary">
+              <div className="h-full rounded-full bg-accent transition-all duration-700" style={{ width: `${[28, 64, 92][loadingStage]}%` }} />
+            </div>
+            <div className="mt-2 flex gap-1.5" aria-hidden>
+              {stages.map((_, i) => <span key={i} className={cn('h-1 flex-1 rounded-full transition-all duration-200', i <= loadingStage ? 'bg-accent' : 'bg-border')} />)}
+            </div>
+          </div>
+        )}
         <p className="text-center text-xs text-muted-foreground">Quotes are matched back to your text — nothing is invented.</p>
         {shownError && (
           <p role="alert" className="rounded-xl bg-risk/10 px-3 py-2 text-sm text-risk">

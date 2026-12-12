@@ -35,7 +35,8 @@ export function GuideButton() {
         className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <BookOpen className="size-3.5 text-accent" aria-hidden />
-        <span>Guide</span>
+        <span className="sm:hidden">10 sec tour</span>
+        <span className="hidden sm:inline">How it works in 10 seconds</span>
       </button>
 
       {open &&
@@ -59,6 +60,7 @@ export function GuideButton() {
                   <h2 id="guide-title" className="mt-1.5 font-serif text-2xl tracking-tight text-balance md:text-3xl">
                     Five steps from <em className="text-accent">“can you build…”</em> to an agreed scope.
                   </h2>
+                <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">The split pane keeps the client’s exact message on the left and the audit on the right. Hover any finding to trace it back to its words.</p>
                 </div>
                 <button
                   type="button"

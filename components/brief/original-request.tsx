@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { findQuote, segmentText, type HighlightSpan } from '@/lib/quotes'
 import type { BriefResult } from '@/lib/brief-types'
 import { cn } from '@/lib/utils'
@@ -11,13 +11,14 @@ const MARK = {
   risk: 'bg-risk/12 underline decoration-risk decoration-wavy decoration-1 underline-offset-4',
 }
 
-export function OriginalRequest({ result }: { result: BriefResult }) {
+export function OriginalRequest({ result, activeRequirementId, onActivate }: { result: BriefResult; activeRequirementId: string | null; onActivate: (id: string | null) => void }) {
+  const quoteRefs = useRef<Record<string, HTMLElement | null>>({})
   const segments = useMemo(() => {
     const spans: HighlightSpan[] = []
     for (const r of result.requirements) {
       if (!r.quote || r.status === 'missing') continue
       const m = findQuote(result.sourceText, r.quote)
-      if (m) spans.push({ start: m.start, end: m.end, kind: r.status === 'confirmed' ? 'confirmed' : 'unclear', label: `${r.status}: ${r.topic}` })
+      if (m) spans.push({ id: r.id, start: m.start, end: m.end, kind: r.status === 'confirmed' ? 'confirmed' : 'unclear', label: `${r.status}: ${r.topic}` })
     }
     for (const r of result.risks) {
       if (!r.quote) continue
@@ -26,6 +27,14 @@ export function OriginalRequest({ result }: { result: BriefResult }) {
     }
     return segmentText(result.sourceText, spans)
   }, [result])
+
+  useEffect(() => {
+    if (!activeRequirementId) return
+    const el = quoteRefs.current[activeRequirementId]
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    if (rect.top < 96 || rect.bottom > window.innerHeight - 24) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [activeRequirementId])
 
   return (
     <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5">
@@ -36,7 +45,17 @@ export function OriginalRequest({ result }: { result: BriefResult }) {
       <p className="whitespace-pre-wrap font-serif text-[17px] leading-relaxed">
         {segments.map((s, i) =>
           s.kind ? (
-            <mark key={i} title={s.label} className={cn('-mx-0.5 box-decoration-clone rounded-sm px-0.5 text-foreground', MARK[s.kind])}>
+            <mark
+              key={i}
+              ref={(el) => { if (s.id) quoteRefs.current[s.id] = el }}
+              title={s.label}
+              onMouseEnter={() => s.id && onActivate(s.id)}
+              onMouseLeave={() => s.id && onActivate(null)}
+              onFocus={() => s.id && onActivate(s.id)}
+              onClick={() => s.id && onActivate(s.id)}
+              tabIndex={s.id ? 0 : undefined}
+              className={cn('-mx-0.5 box-decoration-clone rounded-sm px-0.5 text-foreground transition-all duration-200', s.id && 'cursor-pointer', MARK[s.kind], s.id && activeRequirementId === s.id && 'animate-quote-pulse rounded-sm ring-2 ring-accent/70')}
+            >
               {s.text}
             </mark>
           ) : (

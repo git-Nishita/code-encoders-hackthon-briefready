@@ -2,6 +2,7 @@
 
 import { Plus, Trash2, TriangleAlert } from 'lucide-react'
 import type { BriefResult, Requirement, RequirementStatus } from '@/lib/brief-types'
+import { cn } from '@/lib/utils'
 import { Badge, Card, EditableText, Quote, SectionTitle } from './primitives'
 
 type Update = (fn: (r: BriefResult) => BriefResult) => void
@@ -15,7 +16,7 @@ const GROUPS: { status: RequirementStatus; title: string; dot: string; empty: st
 const NEXT: Record<RequirementStatus, RequirementStatus> = { confirmed: 'unclear', unclear: 'missing', missing: 'confirmed' }
 const LABEL: Record<RequirementStatus, string> = { confirmed: 'Confirmed', unclear: 'Unclear', missing: 'Missing' }
 
-export function UnderstandingTab({ result, update }: { result: BriefResult; update: Update }) {
+export function UnderstandingTab({ result, update, activeRequirementId, onActivate }: { result: BriefResult; update: Update; activeRequirementId: string | null; onActivate: (id: string | null) => void }) {
   const setReq = (id: string, patch: Partial<Requirement>) =>
     update((r) => ({ ...r, requirements: r.requirements.map((q) => (q.id === id ? { ...q, ...patch } : q)) }))
 
@@ -87,8 +88,8 @@ export function UnderstandingTab({ result, update }: { result: BriefResult; upda
             {items.length === 0 && <p className="text-sm text-muted-foreground">{g.empty}</p>}
             <ul className="flex flex-col gap-3">
               {items.map((req) => (
-                <li key={req.id}>
-                  <Card className="group flex flex-col gap-2 p-4">
+                <li key={req.id} onMouseEnter={() => req.status !== 'missing' && onActivate(req.id)} onMouseLeave={() => req.status !== 'missing' && onActivate(null)} onFocusCapture={() => req.status !== 'missing' && onActivate(req.id)} onClick={() => req.status !== 'missing' && onActivate(req.id)}>
+                  <Card className={cn('group flex flex-col gap-2 p-4 transition-all duration-200', activeRequirementId === req.id && 'border-accent/50 shadow-[0_0_20px_rgba(217,138,108,0.12)] ring-1 ring-accent/25')}>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"

@@ -27,11 +27,27 @@ export function QuestionsTab({ result, update, branding }: { result: BriefResult
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h3 className="font-serif text-2xl tracking-tight">Questions to put to the client</h3>
-        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-          Ranked by how much the answer changes the price or schedule. Edit, reorder or add your own.
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h3 className="font-serif text-2xl tracking-tight">Questions to put to the client</h3>
+          <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+            Ranked by how much the answer changes the price or schedule. Edit, reorder or add your own.
+          </p>
+        </div>
+        <CopyButton
+          label="Copy Polite Client Reply"
+          copiedLabel="Copied to clipboard!"
+          getText={() => {
+            const questions = result.questions.map((q) => q.question)
+            const uncovered = result.requirements
+              .filter((r) => r.status !== 'confirmed' && r.topic.trim())
+              .filter((r) => !questions.some((q) => q.toLowerCase().includes(r.topic.toLowerCase())))
+              .map((r) => `Could you clarify ${r.topic.toLowerCase()}? ${r.statement}`)
+            const qs = [...questions, ...uncovered].map((q, i) => `${i + 1}. ${q}`).join('\n')
+            const signoff = branding.studio.trim() ? `\n\nThanks,\n${branding.studio.trim()}` : '\n\nThanks!'
+            return `Hi there,\n\nThanks for sharing your project details. I’d love to make sure I understand the scope before preparing a quote. Could you help me clarify a few things?\n\n${qs}${signoff}`
+          }}
+        />
       </div>
 
       <ol className="flex flex-col gap-3">
