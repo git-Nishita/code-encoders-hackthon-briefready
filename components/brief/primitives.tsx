@@ -8,10 +8,10 @@ type Tone = 'confirmed' | 'unclear' | 'missing' | 'high' | 'medium' | 'low' | 'n
 
 const TONE: Record<Tone, string> = {
   confirmed: 'bg-confirmed/10 text-confirmed border-confirmed/25',
-  unclear: 'bg-unclear/12 text-[color-mix(in_oklch,var(--unclear)_75%,black)] border-unclear/30',
+  unclear: 'bg-unclear/12 text-[color-mix(in_oklch,var(--unclear)_75%,black)] dark:text-unclear border-unclear/30',
   missing: 'bg-muted text-muted-foreground border-border',
   high: 'bg-risk/10 text-risk border-risk/25',
-  medium: 'bg-unclear/12 text-[color-mix(in_oklch,var(--unclear)_75%,black)] border-unclear/30',
+  medium: 'bg-unclear/12 text-[color-mix(in_oklch,var(--unclear)_75%,black)] dark:text-unclear border-unclear/30',
   low: 'bg-muted text-muted-foreground border-border',
   neutral: 'bg-muted text-muted-foreground border-border',
 }

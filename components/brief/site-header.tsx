@@ -1,4 +1,5 @@
 import { FileCheck2 } from 'lucide-react'
+import { ThemeToggle } from '@/components/theme-toggle'
 
 export function SiteHeader() {
   return (
@@ -10,9 +11,12 @@ export function SiteHeader() {
           </span>
           <span className="font-serif text-2xl tracking-tight">BriefReady</span>
         </a>
-        <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">
-          No account needed
-        </span>
+        <div className="flex items-center gap-2.5">
+          <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">
+            No account needed
+          </span>
+          <ThemeToggle />
+        </div>
       </div>
     </header>
   )
