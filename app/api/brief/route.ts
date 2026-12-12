@@ -1,0 +1,204 @@
+import { generateText, Output } from 'ai'
+import { z } from 'zod'
+import { findQuote } from '@/lib/quotes'
+import { rulesAudit } from '@/lib/rules-audit'
+import { TBC, type BriefResult } from '@/lib/brief-types'
+
+export const maxDuration = 60
+
+const MODEL = 'google/gemini-3.5-flash'
+const MAX_TEXT = 12000
+const MAX_FILE_BYTES = 6 * 1024 * 1024
+const ALLOWED_MEDIA = /^(image\/(png|jpeg|webp|gif|heic)|application\/pdf|audio\/(webm|ogg|mpeg|mp4|wav|x-m4a|m4a|aac))(;.*)?$/
+
+const requestSchema = z.object({
+  text: z.string().max(MAX_TEXT).default(''),
+  file: z
+    .object({
+      mediaType: z.string().regex(ALLOWED_MEDIA),
+      data: z.string().max(Math.ceil(MAX_FILE_BYTES * 1.37)),
+      name: z.string().max(200).optional(),
+    })
+    .nullable()
+    .optional(),
+})
+
+const SECTION_KEYS = [
+  ['overview', 'Project overview'],
+  ['goals', 'Goals'],
+  ['scope', 'Scope & features'],
+  ['timeline', 'Timeline'],
+  ['budget', 'Budget'],
+  ['content', 'Content & assets'],
+  ['approvals', 'Approvals & revisions'],
+] as const
+
+const analysisSchema = z.object({
+  sourceText: z
+    .string()
+    .describe(
+      'Verbatim text of the client message from the attachment (transcribe screenshots, PDFs and voice notes word for word). Empty string if there is no attachment.',
+    ),
+  projectTitle: z.string().describe('Short neutral title, e.g. "B2B website redesign"'),
+  projectType: z.string().describe('One or two words, e.g. "Website", "Mobile app", "Branding"'),
+  requirements: z
+    .array(
+      z.object({
+        status: z.enum(['confirmed', 'unclear', 'missing']),
+        topic: z.string().describe('Short topic, e.g. "Page count", "Visual style", "Deadline"'),
+        statement: z.string().describe('One plain sentence describing the requirement or gap'),
+        quote: z
+          .string()
+          .describe('Exact substring copied from the client text. Required for confirmed and unclear. Empty for missing.'),
+      }),
+    )
+    .describe('Every point the client stated (confirmed), stated vaguely (unclear), or left out but needs (missing)'),
+  assumptions: z
+    .array(
+      z.object({
+        statement: z.string().describe('Something a builder would silently assume but the client never said'),
+        confidence: z.enum(['fairly_sure', 'guessing']),
+      }),
+    )
+    .describe('3-5 implicit assumptions to surface'),
+  risks: z
+    .array(
+      z.object({
+        level: z.enum(['high', 'medium', 'low']),
+        label: z
+          .string()
+          .describe('e.g. "Vague deliverable", "No deadline", "Undefined approvals", "Unpaid revisions", "Open-ended scope"'),
+        explanation: z.string(),
+        quote: z.string().describe('Exact substring from the client text that causes the risk, or empty if it is an omission'),
+      }),
+    )
+    .describe('Scope risks ranked highest first'),
+  brief: z
+    .object(
+      Object.fromEntries(
+        SECTION_KEYS.map(([key, label]) => [
+          key,
+          z.string().describe(`${label}: only facts the client stated. Write exactly "${TBC}" if not stated.`),
+        ]),
+      ) as Record<(typeof SECTION_KEYS)[number][0], z.ZodString>,
+    )
+    .describe('Draft brief built ONLY from confirmed details'),
+  deliverables: z.array(
+    z.object({
+      item: z.string(),
+      status: z.enum(['confirmed', 'to_be_confirmed']),
+      quote: z.string().describe('Exact substring backing a confirmed deliverable, else empty'),
+    }),
+  ),
+  questions: z
+    .array(
+      z.object({
+        question: z.string().describe('Friendly, specific question to send the client'),
+        reason: z.string().describe('Why the answer matters to scope or price, under 15 words'),
+      }),
+    )
+    .describe('4-8 questions ranked by impact on price and schedule, most important first'),
+})
+
+const SYSTEM = `You audit client project requests for freelance developers and designers.
+Your job is to separate what the client actually said from what they left vague or out.
+
+Hard rules:
+- Never invent features, page counts, deadlines, budgets, technologies or people the client did not mention.
+- Every "confirmed" or "unclear" requirement MUST include a quote that is an exact, contiguous substring of the client's text (copy characters exactly, keep it short: 2-12 words).
+- "confirmed" = the client stated it clearly. "unclear" = the client mentioned it with vague or subjective wording (e.g. "modern", "quickly", "simple", "maybe"). "missing" = an essential decision for this kind of project that the client never mentioned (quote must be empty).
+- Always check for missing: deadline/date, budget, page or screen count, content ownership (text, images), decision maker/sign-off, revision rounds, hosting/maintenance where relevant.
+- The draft brief uses only confirmed facts; any unknown field must be exactly "${TBC}". Unclear facts may be included only with "(to be confirmed)" after them.
+- Questions should be concrete and easy to answer (offer options where useful).
+- Plain, neutral language. No marketing tone.`
+
+function id() {
+  return crypto.randomUUID()
+}
+
+export async function POST(req: Request) {
+  const started = Date.now()
+  let body: z.infer<typeof requestSchema>
+  try {
+    body = requestSchema.parse(await req.json())
+  } catch {
+    return Response.json({ error: 'Invalid request. Paste up to 12,000 characters or attach one supported file.' }, { status: 400 })
+  }
+
+  const text = body.text.trim()
+  const file = body.file ?? null
+  if (!text && !file) {
+    return Response.json({ error: 'Paste a client message or attach a file first.' }, { status: 400 })
+  }
+
+  const content: Array<{ type: 'text'; text: string } | { type: 'file'; mediaType: string; data: string }> = []
+  if (text) {
+    content.push({ type: 'text', text: `CLIENT MESSAGE (pasted text):\n<<<\n${text}\n>>>` })
+  }
+  if (file) {
+    content.push({
+      type: 'text',
+      text: 'The client message is also attached. Transcribe its words verbatim into sourceText, then quote from that transcription.',
+    })
+    content.push({ type: 'file', mediaType: file.mediaType.split(';')[0], data: file.data })
+  }
+
+  try {
+    const { output } = await generateText({
+      model: MODEL,
+      system: SYSTEM,
+      output: Output.object({ schema: analysisSchema }),
+      messages: [{ role: 'user', content }],
+    })
+
+    const transcript = file ? output.sourceText.trim() : ''
+    const sourceText = [text, transcript].filter(Boolean).join('\n\n— From attachment —\n\n')
+
+    const verify = (quote: string) => (quote ? findQuote(sourceText, quote) : null)
+
+    const requirements = output.requirements.map((r) => {
+      if (r.status === 'missing') return { id: id(), ...r, quote: '' }
+      const match = verify(r.quote)
+      if (match) return { id: id(), ...r, quote: match.text }
+      return { id: id(), ...r, status: 'unclear' as const, quote: '', unverified: true }
+    })
+
+    const result: BriefResult = {
+      sourceText,
+      projectTitle: output.projectTitle,
+      projectType: output.projectType,
+      requirements,
+      assumptions: output.assumptions.map((a) => ({ id: id(), ...a })),
+      risks: output.risks.map((r) => ({ id: id(), ...r, quote: verify(r.quote)?.text ?? '' })),
+      sections: SECTION_KEYS.map(([key, label]) => ({
+        key,
+        label,
+        value: output.brief[key]?.trim() || TBC,
+      })),
+      deliverables: output.deliverables.map((d) => {
+        const match = verify(d.quote)
+        return {
+          id: id(),
+          item: d.item,
+          status: d.status === 'confirmed' && match ? ('confirmed' as const) : ('to_be_confirmed' as const),
+          quote: match?.text ?? '',
+          done: false,
+        }
+      }),
+      questions: output.questions.map((q) => ({ id: id(), ...q })),
+      elapsedMs: Date.now() - started,
+      engine: 'ai',
+    }
+
+    return Response.json(result)
+  } catch (error) {
+    console.error('[brief] AI generation failed, using rule-based audit', error instanceof Error ? error.message : error)
+    if (!text) {
+      return Response.json(
+        { error: 'Reading attachments needs the AI model, which is unavailable right now. Paste the message as text instead.' },
+        { status: 503 },
+      )
+    }
+    return Response.json({ ...rulesAudit(text, started), engine: 'rules' } satisfies BriefResult)
+  }
+}

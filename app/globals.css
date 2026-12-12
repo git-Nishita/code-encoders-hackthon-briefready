@@ -1,0 +1,77 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), ui-serif, Georgia, serif;
+
+  --color-confirmed: var(--confirmed);
+  --color-unclear: var(--unclear);
+  --color-risk: var(--risk);
+
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+}
+
+:root {
+  color-scheme: light;
+  --background: oklch(0.968 0.008 80);
+  --foreground: oklch(0.22 0.012 60);
+  --card: oklch(0.993 0.004 85);
+  --card-foreground: oklch(0.22 0.012 60);
+  --popover: oklch(0.993 0.004 85);
+  --popover-foreground: oklch(0.22 0.012 60);
+  --primary: oklch(0.25 0.012 60);
+  --primary-foreground: oklch(0.98 0.005 85);
+  --secondary: oklch(0.94 0.01 80);
+  --secondary-foreground: oklch(0.25 0.012 60);
+  --muted: oklch(0.94 0.01 80);
+  --muted-foreground: oklch(0.5 0.015 60);
+  --accent: oklch(0.5 0.12 40);
+  --accent-foreground: oklch(0.98 0.005 85);
+  --destructive: oklch(0.52 0.17 28);
+  --border: oklch(0.9 0.012 75);
+  --input: oklch(0.88 0.012 75);
+  --ring: oklch(0.5 0.12 40);
+  --radius: 0.85rem;
+
+  --confirmed: oklch(0.5 0.09 155);
+  --unclear: oklch(0.62 0.13 70);
+  --risk: oklch(0.52 0.17 28);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+  }
+  ::selection {
+    background: color-mix(in oklch, var(--accent) 22%, transparent);
+  }
+}
