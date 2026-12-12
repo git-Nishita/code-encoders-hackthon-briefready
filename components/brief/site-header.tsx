@@ -1,5 +1,6 @@
 import { FileCheck2 } from 'lucide-react'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { GuideButton } from './how-it-works'
 
 export function SiteHeader() {
   return (
@@ -12,9 +13,10 @@ export function SiteHeader() {
           <span className="font-serif text-2xl tracking-tight">BriefReady</span>
         </a>
         <div className="flex items-center gap-2.5">
-          <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">
+          <span className="hidden rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground sm:inline-flex">
             No account needed
           </span>
+          <GuideButton />
           <ThemeToggle />
         </div>
       </div>

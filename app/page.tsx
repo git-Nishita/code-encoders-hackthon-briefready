@@ -1,15 +1,13 @@
 import { SiteHeader } from '@/components/brief/site-header'
 import { BriefApp } from '@/components/brief/brief-app'
-import { HowItWorks } from '@/components/brief/how-it-works'
 import { SiteFooter } from '@/components/brief/site-footer'
 
 export default function Page() {
   return (
-    <div className="min-h-dvh">
+    <div className="flex min-h-dvh flex-col">
       <SiteHeader />
-      <main>
+      <main className="flex-1 pb-14">
         <BriefApp />
-        <HowItWorks />
       </main>
       <SiteFooter />
     </div>
