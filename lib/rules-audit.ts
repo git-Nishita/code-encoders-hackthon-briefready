@@ -13,7 +13,7 @@ const VAGUE: Array<{ re: RegExp; topic: Topic }> = [
     topic: { topic: 'Timeline', statement: (q) => `Timing is described as "${q}" but no actual date is given.` },
   },
   {
-    re: /\b(maybe \d+(?: or \d+)? \w+|\d+ or \d+ \w+|a few \w+|some \w+ ideas|a couple of \w+|several \w+)\b/gi,
+    re: /\b(maybe \d+(?: or \d+)? \w+|\d+ or \d+ \w+|a few \w+|some \w+ ideas|several \w+)\b/gi,
     topic: { topic: 'Quantity', statement: (q) => `The amount is approximate ("${q}") rather than fixed.` },
   },
   {
@@ -142,8 +142,9 @@ export function rulesAudit(sourceText: string, started: number): BriefResult {
   for (const miss of MISSING) {
     if (miss.relevant && !miss.relevant.test(sourceText)) continue
     if (miss.test.test(sourceText) || (miss.topic === 'Page count' && unclearTopics.has('Quantity'))) continue
+    if (miss.topic === 'Budget' && unclearTopics.has('Budget')) continue
     requirements.push({ id: id(), status: 'missing', topic: miss.topic, statement: miss.statement, quote: '' })
-    questions.push({ id: id(), question: miss.question, reason: miss.reason })
+    if (!(miss.topic === 'Deadline' && unclearTopics.has('Timeline'))) questions.push({ id: id(), question: miss.question, reason: miss.reason })
   }
 
   const riskedTopics = new Set<string>()
@@ -181,6 +182,7 @@ export function rulesAudit(sourceText: string, started: number): BriefResult {
   risks.sort((a, b) => ['high', 'medium', 'low'].indexOf(a.level) - ['high', 'medium', 'low'].indexOf(b.level))
 
   const confirmedList = deliverables.filter((d) => d.status === 'confirmed').map((d) => d.item)
+  const overviewList = confirmedList.filter((d) => d.toLowerCase() !== projectType.toLowerCase()).map((d) => (/^(iOS|Android)/.test(d) ? d : d.toLowerCase()))
   const assumptions: Assumption[] = [
     { id: id(), confidence: 'fairly_sure', statement: 'The client will provide all written text and images.' },
     { id: id(), confidence: 'guessing', statement: projectType === 'Branding' ? 'Final print files must match the supplier’s specs.' : 'The current hosting provider will stay the same.' },
@@ -194,7 +196,7 @@ export function rulesAudit(sourceText: string, started: number): BriefResult {
   }
 
   const sections = [
-    { key: 'overview', label: 'Project overview', value: `${projectType} project${confirmedList.length ? ` covering ${confirmedList.join(', ').toLowerCase()}` : ''}.` },
+    { key: 'overview', label: 'Project overview', value: `${projectType} project${overviewList.length ? ` covering ${overviewList.join(', ')}` : ''}.` },
     { key: 'goals', label: 'Goals', value: tbcOr('Visual style') },
     { key: 'scope', label: 'Scope & features', value: confirmedList.length ? confirmedList.map((d) => `• ${d}`).join('\n') : TBC },
     { key: 'timeline', label: 'Timeline', value: tbcOr('Timeline') },

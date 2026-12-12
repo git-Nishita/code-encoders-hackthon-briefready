@@ -36,7 +36,7 @@ export function OriginalRequest({ result }: { result: BriefResult }) {
       <p className="whitespace-pre-wrap font-serif text-[17px] leading-relaxed">
         {segments.map((s, i) =>
           s.kind ? (
-            <mark key={i} title={s.label} className={cn('text-foreground', MARK[s.kind])}>
+            <mark key={i} title={s.label} className={cn('-mx-0.5 box-decoration-clone rounded-sm px-0.5 text-foreground', MARK[s.kind])}>
               {s.text}
             </mark>
           ) : (

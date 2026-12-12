@@ -109,6 +109,7 @@ export function IntakePanel({
             accept="image/png,image/jpeg,image/webp,application/pdf,audio/*"
             className="sr-only"
             tabIndex={-1}
+            aria-hidden
             onChange={(e) => {
               const f = e.target.files?.[0]
               if (f) attachBlob(f, f.name)

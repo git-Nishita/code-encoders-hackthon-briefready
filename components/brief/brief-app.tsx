@@ -124,7 +124,7 @@ export function BriefApp() {
                 The brief behind the message.
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                Built in {(result.elapsedMs / 1000).toFixed(1)}s ·{' '}
+                Built in {result.elapsedMs < 100 ? 'under 0.1' : (result.elapsedMs / 1000).toFixed(1)}s ·{' '}
                 {result.engine === 'rules' ? 'Rule-based audit (AI model unavailable)' : 'AI audit, quotes verified against your text'}
               </p>
             </div>
