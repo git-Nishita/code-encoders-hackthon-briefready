@@ -78,14 +78,24 @@ That's exactly the kind of confusion BriefReady is designed to uncover!
 ## 🧰 Tech Stack
 
 The project uses a modern web application setup.
-
-- Next.js
-- TypeScript
-- Web technologies for an interactive user experience
+- Next.js- Web application framework
+- TypeScript- Type-safe development
+-Tailwind CSS / CSS- Web technologies for an interactive user experience
 
 ## 💻 Run Locally
 
 Want to explore or contribute to the project?
+💻 Getting Started
+
+Want to run BriefReady locally?
+
+**Prerequisites**
+
+Node.js
+
+npm
+
+Git
 
 ```bash
 git clone https://github.com/git-Nishita/code-encoders-hackthon-briefready.git
