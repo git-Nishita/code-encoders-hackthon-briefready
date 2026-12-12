@@ -10,6 +10,14 @@
 
 ---
 
+## 🎬 Watch the Walkthrough
+
+See BriefReady in action in this short demo video.
+
+[▶️ **Watch the BriefReady walkthrough**](./brief-flow-edited.mp4)
+
+---
+
 ## 💡 What's BriefReady?
 
 Ever received a client message saying *"Make it modern, simple, and finish it quickly"*?
