@@ -129,8 +129,11 @@ No account needed. Jump right in and try it!
 ## 👥 Team
 
 **TechTonic**
+
 Nishita.G-Team Lead
+
 Prachi Rawat
+
 Vasuprada Nagabushan
 
 Built with 💙, creativity, and a mission to make client communication clearer.
