@@ -95,11 +95,13 @@ export function BriefApp() {
 
   return (
     <>
-      <section className="mx-auto grid max-w-7xl gap-8 px-4 pt-10 md:px-8 md:pt-16 lg:grid-cols-[1fr_1.1fr] lg:gap-14">
+      <section className="page-enter mx-auto grid max-w-7xl gap-8 px-4 pt-10 md:px-8 md:pt-16 lg:grid-cols-[1fr_1.1fr] lg:gap-14">
         <div className="flex flex-col gap-5 lg:pt-6">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">01 · Intake</p>
+          <p className="section-eyebrow inline-flex w-fit items-center gap-2 rounded-full border border-border/80 bg-card/70 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.19em] text-muted-foreground shadow-sm backdrop-blur">
+            <span className="status-live-dot" aria-hidden /> 01 · Intake
+          </p>
           <h1 className="font-serif text-5xl leading-[1.02] tracking-tight text-balance md:text-6xl">
-            Paste the request, <em className="text-accent">exactly as it arrived.</em>
+            Paste the request, <em className="hero-gradient">exactly as it arrived.</em>
           </h1>
           <p className="max-w-md text-pretty leading-relaxed text-muted-foreground">
             Email, WhatsApp, a screenshot or a voice note — messy is fine. BriefReady only reports what the client actually wrote, and
@@ -107,13 +109,13 @@ export function BriefApp() {
           </p>
           <ul className="mt-2 flex flex-col gap-2.5 text-sm">
             <li className="flex items-center gap-2.5">
-              <span className="size-2 rounded-full bg-confirmed" aria-hidden /> Confirmed points, each tied to a quote
+              <span className="status-dot status-dot--confirmed size-2 rounded-full bg-confirmed" aria-hidden /> Confirmed points, each tied to a quote
             </li>
             <li className="flex items-center gap-2.5">
-              <span className="size-2 rounded-full bg-unclear" aria-hidden /> Unclear wording like “modern” or “quickly”
+              <span className="status-dot status-dot--unclear size-2 rounded-full bg-unclear" aria-hidden /> Unclear wording like “modern” or “quickly”
             </li>
             <li className="flex items-center gap-2.5">
-              <span className="size-2 rounded-full bg-muted-foreground" aria-hidden /> Missing decisions marked “To be confirmed”
+              <span className="status-dot status-dot--missing size-2 rounded-full bg-muted-foreground" aria-hidden /> Missing decisions marked “To be confirmed”
             </li>
           </ul>
         </div>
