@@ -10,14 +10,6 @@
 
 ---
 
-## 🎬 Watch the Walkthrough
-
-See BriefReady in action in this short demo video.
-
-[▶️ **Watch the BriefReady walkthrough**](./brief-flow-edited.mp4)
-
----
-
 ## 💡 What's BriefReady?
 
 Ever received a client message saying *"Make it modern, simple, and finish it quickly"*?
@@ -132,9 +124,7 @@ No account needed. Jump right in and try it!
 
 Nishita.G-Team Lead
 
-Prachi Rawat
-
-Vasuprada Nagabushan
+Prachi Rawat-Design Lead
 
 Built with 💙, creativity, and a mission to make client communication clearer.
 
