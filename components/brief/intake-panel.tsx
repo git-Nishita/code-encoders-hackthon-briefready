@@ -14,6 +14,23 @@ export interface Attachment {
 
 const MAX_BYTES = 6 * 1024 * 1024
 
+type SpeechResultEvent = {
+  results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>
+}
+
+type SpeechRecognitionLike = {
+  continuous: boolean
+  interimResults: boolean
+  lang: string
+  onresult: ((event: SpeechResultEvent) => void) | null
+  onerror: (() => void) | null
+  onend: (() => void) | null
+  start: () => void
+  stop: () => void
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike
+
 function readAsBase64(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
@@ -44,6 +61,10 @@ export function IntakePanel({
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
+  const recordingRef = useRef(false)
+  const recordingTextRef = useRef('')
+  const transcriptRef = useRef('')
   const [recording, setRecording] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const [activeSample, setActiveSample] = useState<string | null>(null)
@@ -53,31 +74,91 @@ export function IntakePanel({
       setLocalError('That file is over 6 MB. Try a smaller screenshot or a shorter note.')
       return
     }
+    if (blob.type && !/^(image\/(png|jpeg|webp|gif|heic)|application\/pdf|audio\/(webm|ogg|mpeg|mp4|wav|x-m4a|m4a|aac))(;.*)?$/i.test(blob.type)) {
+      setLocalError(`This file type (${blob.type}) is not supported. Use an image, PDF, or audio file.`)
+      return
+    }
     setLocalError(null)
-    onAttachmentChange({ name, mediaType: blob.type || 'application/octet-stream', data: await readAsBase64(blob), size: blob.size })
+    try {
+      onAttachmentChange({ name, mediaType: blob.type || 'application/octet-stream', data: await readAsBase64(blob), size: blob.size })
+    } catch {
+      setLocalError('This file could not be read in the browser. Try a different file.')
+    }
   }
 
   async function toggleRecording() {
     if (recording) {
+      recordingRef.current = false
+      recognitionRef.current?.stop()
       recorderRef.current?.stop()
       return
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const recorder = new MediaRecorder(stream)
+      const options = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find((type) => MediaRecorder.isTypeSupported(type))
+      const recorder = new MediaRecorder(stream, options ? { mimeType: options } : undefined)
       const chunks: Blob[] = []
+      recordingTextRef.current = text
+      transcriptRef.current = ''
+      recordingRef.current = true
+
+      const speechWindow = window as Window & {
+        SpeechRecognition?: SpeechRecognitionConstructor
+        webkitSpeechRecognition?: SpeechRecognitionConstructor
+      }
+      const SpeechRecognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition
+      if (SpeechRecognition) {
+        try {
+          const recognition = new SpeechRecognition()
+          recognition.continuous = true
+          recognition.interimResults = true
+          recognition.lang = navigator.language || 'en-US'
+          recognition.onresult = (event) => {
+            const finalParts: string[] = []
+            const interimParts: string[] = []
+            for (let i = 0; i < event.results.length; i++) {
+              const result = event.results[i]
+              const words = result?.[0]?.transcript?.trim()
+              if (!words) continue
+              ;(result.isFinal ? finalParts : interimParts).push(words)
+            }
+            const prefix = recordingTextRef.current.trimEnd()
+            const available = Math.max(0, 12000 - prefix.length - (prefix ? 2 : 0))
+            transcriptRef.current = [...finalParts, ...interimParts].join(' ').trim().slice(0, available)
+            onTextChange([prefix, transcriptRef.current].filter(Boolean).join(prefix ? '\n\n' : ''))
+          }
+          recognition.onerror = () => {
+            // Keep the audio recording running; the user can still submit it for server-side transcription.
+          }
+          recognition.start()
+          recognitionRef.current = recognition
+        } catch {
+          recognitionRef.current = null
+        }
+      }
+
       recorder.ondataavailable = (e) => chunks.push(e.data)
-      recorder.onstop = () => {
+      recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop())
         setRecording(false)
+        // Give the recognizer time to deliver its final result after stop() is called.
+        await new Promise((resolve) => window.setTimeout(resolve, 300))
+        if (transcriptRef.current.trim()) {
+          setLocalError(null)
+          onAttachmentChange(null)
+          return
+        }
         const blob = new Blob(chunks, { type: recorder.mimeType.split(';')[0] || 'audio/webm' })
-        attachBlob(blob, 'Voice note')
+        await attachBlob(blob, 'Voice note')
       }
       recorderRef.current = recorder
       recorder.start()
       setRecording(true)
       setLocalError(null)
     } catch {
+      recordingRef.current = false
+      recognitionRef.current?.stop()
+      recognitionRef.current = null
       setLocalError('Microphone access was blocked. You can attach an audio file instead.')
     }
   }
@@ -104,6 +185,7 @@ export function IntakePanel({
           value={text}
           onChange={(e) => {
             onTextChange(e.target.value)
+            if (!recordingRef.current) recordingTextRef.current = e.target.value
             setActiveSample(null)
           }}
           maxLength={12000}
@@ -128,6 +210,7 @@ export function IntakePanel({
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
+            disabled={loading || recording}
             className="intake-action inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-foreground transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/35 hover:bg-secondary"
           >
             <Paperclip className="size-3.5" aria-hidden />
@@ -136,6 +219,7 @@ export function IntakePanel({
           <button
             type="button"
             onClick={toggleRecording}
+            disabled={loading}
             aria-pressed={recording}
             className={cn(
               'intake-action inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 transition-all duration-200',
@@ -146,6 +230,7 @@ export function IntakePanel({
             {recording ? 'Stop recording' : 'Record voice note'}
           </button>
         </div>
+        {recording && <p className="mt-2 text-xs text-muted-foreground" role="status">Your words will appear here as you speak. Audio recording is kept as a fallback.</p>}
         {attachment && (
           <div className="mt-3 flex items-center gap-3 rounded-xl border border-border bg-secondary/60 px-3 py-2 text-sm">
             <AttachIcon className="size-4 text-muted-foreground" aria-hidden />

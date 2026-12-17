@@ -2,6 +2,7 @@ import { generateText, Output } from 'ai'
 import { z } from 'zod'
 
 export const maxDuration = 60
+const MODEL = 'google/gemini-3.8-flash'
 
 const requestSchema = z.object({
   brief: z.string().min(1).max(20000),
@@ -30,7 +31,7 @@ export async function POST(req: Request) {
 
   try {
     const { output } = await generateText({
-      model: 'google/gemini-3.5-flash',
+      model: MODEL,
       system: `You guard project scope for freelancers. Compare a new client request against the agreed brief.
 - "in_scope": the brief or a deliverable clearly covers it.
 - "out_of_scope": it adds new work not in the brief. The reply should be friendly, say it's outside the agreed scope, and offer to quote it as an add-on.

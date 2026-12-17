@@ -104,6 +104,8 @@ npm install
 npm run dev
 ```
 
+Brief generation uses the Vercel AI Gateway. Set the server-only `AI_GATEWAY_API_KEY` in `.env.local` (copy `.env.example` as a starting point) and in the Vercel project's Environment Variables for each deployed environment. Do not use a `NEXT_PUBLIC_` prefix; the key must never be exposed to the browser.
+
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## 🌍 Live Website

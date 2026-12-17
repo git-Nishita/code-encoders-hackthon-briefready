@@ -39,6 +39,7 @@ export function BriefApp() {
   })
   const resultsRef = useRef<HTMLElement>(null)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const submitLockRef = useRef(false)
 
   useEffect(() => {
     if (!loading) {
@@ -50,6 +51,8 @@ export function BriefApp() {
   }, [loading])
 
   async function build() {
+    if (submitLockRef.current) return
+    submitLockRef.current = true
     setLoading(true)
     setError(null)
     try {
@@ -64,11 +67,13 @@ export function BriefApp() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Something went wrong.')
       setResult(data)
+      if (typeof data.warning === 'string') setError(data.warning)
       setTab('understanding')
       requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong.')
     } finally {
+      submitLockRef.current = false
       setLoading(false)
     }
   }

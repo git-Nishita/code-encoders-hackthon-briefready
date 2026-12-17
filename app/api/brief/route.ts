@@ -6,10 +6,11 @@ import { TBC, type BriefResult } from '@/lib/brief-types'
 
 export const maxDuration = 60
 
-const MODEL = 'google/gemini-3.5-flash'
+const MODEL = 'google/gemini-3.8-flash'
 const MAX_TEXT = 12000
 const MAX_FILE_BYTES = 6 * 1024 * 1024
 const ALLOWED_MEDIA = /^(image\/(png|jpeg|webp|gif|heic)|application\/pdf|audio\/(webm|ogg|mpeg|mp4|wav|x-m4a|m4a|aac))(;.*)?$/
+const SUPPORTED_MEDIA_LABEL = 'PNG, JPEG, WebP, GIF, HEIC, PDF, or WebM, Ogg, MP3, MP4/M4A, WAV, or AAC audio'
 
 const requestSchema = z.object({
   text: z.string().max(MAX_TEXT).default(''),
@@ -121,8 +122,20 @@ export async function POST(req: Request) {
   let body: z.infer<typeof requestSchema>
   try {
     body = requestSchema.parse(await req.json())
-  } catch {
-    return Response.json({ error: 'Invalid request. Paste up to 12,000 characters or attach one supported file.' }, { status: 400 })
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      const fileIssue = error.issues.find((issue) => issue.path[0] === 'file')
+      if (fileIssue?.path.includes('mediaType')) {
+        return Response.json({ error: `Unsupported attachment type. Use ${SUPPORTED_MEDIA_LABEL}.` }, { status: 415 })
+      }
+      if (fileIssue?.path.includes('data')) {
+        return Response.json({ error: 'Attachments must be 6 MB or smaller. Try a smaller file or shorter recording.' }, { status: 413 })
+      }
+      if (error.issues.some((issue) => issue.path[0] === 'text')) {
+        return Response.json({ error: 'The message is too long. Please keep it under 12,000 characters.' }, { status: 413 })
+      }
+    }
+    return Response.json({ error: 'Invalid request. Paste a message or attach a supported file.' }, { status: 400 })
   }
 
   const text = body.text.trim()
@@ -144,6 +157,11 @@ export async function POST(req: Request) {
   }
 
   try {
+    // The AI SDK Gateway reads this server-only variable automatically. Never expose it to the browser.
+    if (!process.env.AI_GATEWAY_API_KEY?.trim() && !process.env.VERCEL_OIDC_TOKEN?.trim()) {
+      throw new Error('AI Gateway credentials are missing. Set AI_GATEWAY_API_KEY in the server environment.')
+    }
+
     const { output } = await generateText({
       model: MODEL,
       system: SYSTEM,
@@ -192,13 +210,50 @@ export async function POST(req: Request) {
 
     return Response.json(result)
   } catch (error) {
-    console.error('[brief] AI generation failed, using rule-based audit', error instanceof Error ? error.message : error)
+    const details = describeAiError(error)
+    console.error(`[brief] AI request failed (HTTP ${details.status ?? 'unknown'}${details.code ? `, code ${details.code}` : ''})`, details.message)
     if (!text) {
+      const reason = details.message.toLowerCase().includes('credentials are missing')
+        ? 'The server is missing its AI Gateway key. Add AI_GATEWAY_API_KEY to the deployment environment.'
+        : `The attachment could not be read by the AI service${details.status ? ` (HTTP ${details.status})` : ''}. Try another supported file, or use the voice transcription in the message box.`
       return Response.json(
-        { error: 'Reading attachments needs the AI model, which is unavailable right now. Paste the message as text instead.' },
+        { error: reason },
         { status: 503 },
       )
     }
-    return Response.json({ ...rulesAudit(text, started), engine: 'rules' } satisfies BriefResult)
+    const fallback = { ...rulesAudit(text, started), engine: 'rules' } satisfies BriefResult
+    return Response.json({
+      ...fallback,
+      ...(file ? { warning: 'The attachment could not be read, so only the text in the message box was processed. Try another supported file or use live voice transcription.' } : {}),
+    })
   }
+}
+
+function describeAiError(error: unknown): { status?: number; code?: string; message: string } {
+  const parts: unknown[] = [error]
+  let status: number | undefined
+  let code: string | undefined
+  const messages: string[] = []
+
+  while (parts.length) {
+    const current = parts.shift()
+    if (!current || typeof current !== 'object') {
+      if (typeof current === 'string') messages.push(current)
+      continue
+    }
+    const record = current as Record<string, unknown>
+    if (typeof record.message === 'string') messages.push(record.message)
+    if (typeof record.statusCode === 'number') status ??= record.statusCode
+    if (typeof record.status === 'number') status ??= record.status
+    if (typeof record.code === 'string') code ??= record.code
+    if (record.response && typeof record.response === 'object') {
+      const response = record.response as Record<string, unknown>
+      if (typeof response.status === 'number') status ??= response.status
+      if (typeof response.statusCode === 'number') status ??= response.statusCode
+    }
+    if (typeof record.responseBody === 'string' && record.responseBody.trim()) messages.push(record.responseBody)
+    if (record.cause) parts.push(record.cause)
+  }
+
+  return { status, code, message: messages.join(' | ') || 'Unknown AI provider error' }
 }
