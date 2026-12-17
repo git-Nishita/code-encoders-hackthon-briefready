@@ -1,27 +1,45 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BookOpen, ClipboardPaste, MessageCircleQuestion, PenLine, ScanSearch, Send, X } from 'lucide-react'
+import { BookOpen, ClipboardPaste, PenLine, ScanSearch, X } from 'lucide-react'
 
 export const STEPS = [
-  { icon: ClipboardPaste, title: 'Paste it raw', body: 'Email, WhatsApp, a screenshot or a voice note — exactly as it arrived.' },
-  { icon: ScanSearch, title: 'Audit the words', body: 'Each point is sorted into confirmed, unclear or missing — tied to a quote.' },
-  { icon: PenLine, title: 'Edit the draft', body: 'Fix any line of the brief and tick off the deliverables checklist.' },
-  { icon: MessageCircleQuestion, title: 'Ask, don’t assume', body: 'Ranked questions ready to send, so gaps are closed before quoting.' },
-  { icon: Send, title: 'Agree the scope', body: 'Share a read-only brief for approval, then check every change request.' },
+  { icon: ClipboardPaste, title: 'Add the request', body: 'Paste the client’s message, upload a file, or record a voice note.' },
+  { icon: ScanSearch, title: 'Clarify what is missing', body: 'Review verified quotes, edit the draft, and copy follow-up questions.' },
+  { icon: PenLine, title: 'Review and share', body: 'Download or print the brief, or create a read-only approval link.' },
 ]
 
 export function GuideButton() {
   const [open, setOpen] = useState(false)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!open) return
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    closeButtonRef.current?.focus()
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') setOpen(false)
+      if (e.key !== 'Tab') return
+      const items = Array.from(document.querySelectorAll<HTMLElement>('#guide-dialog button:not([disabled])'))
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault()
+        last?.focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first?.focus()
+      }
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      document.body.style.overflow = previousOverflow
+      previousFocus?.focus()
+    }
   }, [open])
 
   return (
@@ -31,6 +49,7 @@ export function GuideButton() {
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-controls="guide-dialog"
         title="How to use BriefReady"
         className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
@@ -50,6 +69,7 @@ export function GuideButton() {
           >
             <div
               role="dialog"
+              id="guide-dialog"
               aria-modal="true"
               aria-labelledby="guide-title"
               className="max-h-[85dvh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-border bg-card p-6 text-card-foreground shadow-xl md:p-8"
@@ -58,12 +78,13 @@ export function GuideButton() {
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">How it works</p>
                   <h2 id="guide-title" className="mt-1.5 font-serif text-2xl tracking-tight text-balance md:text-3xl">
-                    Five steps from <em className="text-accent">“can you build…”</em> to an agreed scope.
+                    Three steps from <em className="text-accent">request</em> to a client-ready brief.
                   </h2>
-                <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">The split pane keeps the client’s exact message on the left and the audit on the right. Hover any finding to trace it back to its words.</p>
+                  <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">BriefReady separates the client’s words from unclear details, then gives you a brief to review before sharing.</p>
                 </div>
                 <button
                   type="button"
+                  ref={closeButtonRef}
                   onClick={() => setOpen(false)}
                   aria-label="Close guide"
                   className="rounded-full border border-border bg-background p-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -80,7 +101,7 @@ export function GuideButton() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="font-serif text-sm italic text-accent">Step {i + 1}</span>
+                        <span className="font-serif text-sm italic text-accent">0{i + 1}</span>
                         <span aria-hidden className="text-muted-foreground">·</span>
                         <h3 className="font-semibold">{step.title}</h3>
                       </div>

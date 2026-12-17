@@ -25,11 +25,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY)
+    let saved: string | null = null
+    try {
+      saved = localStorage.getItem(STORAGE_KEY)
+    } catch {
+      // A blocked storage API should not prevent the theme provider from mounting.
+    }
     const initial: Theme =
       saved === 'dark' || saved === 'light'
         ? saved
-        : window.matchMedia('(prefers-color-scheme: dark)').matches
+        : window.matchMedia?.('(prefers-color-scheme: dark)').matches
           ? 'dark'
           : 'light'
     setTheme(initial)
@@ -40,7 +45,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   function toggleTheme() {
     setTheme((prev) => {
       const next: Theme = prev === 'dark' ? 'light' : 'dark'
-      localStorage.setItem(STORAGE_KEY, next)
+      try {
+        localStorage.setItem(STORAGE_KEY, next)
+      } catch {
+        // Keep the toggle working even when browser storage is disabled.
+      }
       applyTheme(next)
       return next
     })

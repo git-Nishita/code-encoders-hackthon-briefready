@@ -196,13 +196,18 @@ export function rulesAudit(sourceText: string, started: number): BriefResult {
   }
 
   const sections = [
-    { key: 'overview', label: 'Project overview', value: `${projectType} project${overviewList.length ? ` covering ${overviewList.join(', ')}` : ''}.` },
+    { key: 'overview', label: 'Summary', value: `${projectType} project${overviewList.length ? ` covering ${overviewList.join(', ')}` : ''}.` },
     { key: 'goals', label: 'Goals', value: tbcOr('Visual style') },
-    { key: 'scope', label: 'Scope & features', value: confirmedList.length ? confirmedList.map((d) => `• ${d}`).join('\n') : TBC },
+    { key: 'scope', label: 'Scope & deliverables', value: confirmedList.length ? confirmedList.map((d) => `• ${d}`).join('\n') : TBC },
     { key: 'timeline', label: 'Timeline', value: tbcOr('Timeline') },
-    { key: 'budget', label: 'Budget', value: tbcOr('Budget') },
+    { key: 'budget', label: 'Budget & constraints', value: tbcOr('Budget') },
     { key: 'content', label: 'Content & assets', value: TBC },
     { key: 'approvals', label: 'Approvals & revisions', value: TBC },
+    {
+      key: 'missing',
+      label: 'Missing info',
+      value: requirements.filter((r) => r.status !== 'confirmed').map((r) => `• ${r.topic}: ${r.statement}`).join('\n') || 'None identified.',
+    },
   ]
 
   return {

@@ -30,25 +30,36 @@ export function DraftBriefTab({
   const [shareUrl, setShareUrl] = useState<string | null>(null)
   const [sharing, setSharing] = useState(false)
   const [linkCopied, setLinkCopied] = useState(false)
+  const [shareError, setShareError] = useState<string | null>(null)
   const done = result.deliverables.filter((d) => d.done).length
+  const missingInfo = result.requirements.filter((r) => r.status !== 'confirmed').map((r) => `• ${r.topic}: ${r.statement}`).join('\n') || 'None identified.'
+  const sections = result.sections.some((section) => section.key === 'missing')
+    ? result.sections
+    : [...result.sections, { key: 'missing', label: 'Missing info', value: missingInfo }]
 
   async function createShare() {
     setSharing(true)
+    setShareError(null)
     try {
       const hash = await encodeShare(toSharePayload(result, branding))
       const url = `${window.location.origin}/review#${hash}`
       setShareUrl(url)
-      await navigator.clipboard.writeText(url).then(
-        () => setLinkCopied(true),
-        () => setLinkCopied(false),
-      )
+      try {
+        await navigator.clipboard.writeText(url)
+        setLinkCopied(true)
+      } catch {
+        setLinkCopied(false)
+        setShareError('The approval link is ready below. Copy it manually if clipboard access is blocked.')
+      }
+    } catch {
+      setShareError('Could not create the approval link in this browser. Copy the brief instead.')
     } finally {
       setSharing(false)
     }
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="print-brief flex flex-col gap-6" data-print-brief>
       <Card className="overflow-hidden">
         <div className="flex flex-col gap-1 border-b border-border p-5" style={{ borderTop: `4px solid ${branding.accent}` }}>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
@@ -64,7 +75,7 @@ export function DraftBriefTab({
           <p className="text-sm text-muted-foreground">Click any line to edit it. Unknowns stay as “{TBC}”.</p>
         </div>
         <dl className="divide-y divide-border">
-          {result.sections.map((s) => {
+        {sections.map((s) => {
             const isTbc = s.value.trim() === TBC
             return (
               <div key={s.key} className="grid gap-1 px-5 py-4 md:grid-cols-[11rem_1fr] md:gap-4">
@@ -122,7 +133,7 @@ export function DraftBriefTab({
                     ),
                   }))
                 }
-                className="mt-1 shrink-0"
+                className="mt-1 shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={`Status: ${d.status === 'confirmed' ? 'confirmed' : 'to be confirmed'}. Click to toggle`}
               >
                 <Badge tone={d.status === 'confirmed' ? 'confirmed' : 'unclear'}>{d.status === 'confirmed' ? 'Confirmed' : 'TBC'}</Badge>
@@ -130,7 +141,7 @@ export function DraftBriefTab({
               <button
                 type="button"
                 onClick={() => update((r) => ({ ...r, deliverables: r.deliverables.filter((x) => x.id !== d.id) }))}
-                className="mt-1 rounded-md p-1 text-muted-foreground opacity-60 hover:bg-secondary hover:text-risk group-hover:opacity-100"
+                className="mt-1 rounded-md p-1 text-muted-foreground opacity-60 hover:bg-secondary hover:text-risk group-hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring print:hidden"
                 aria-label={`Remove ${d.item}`}
               >
                 <Trash2 className="size-4" />
@@ -138,7 +149,7 @@ export function DraftBriefTab({
             </li>
           ))}
         </ul>
-        <div className="border-t border-border px-5 py-3">
+        <div className="border-t border-border px-5 py-3 print:hidden">
           <button
             type="button"
             onClick={() =>
@@ -154,7 +165,7 @@ export function DraftBriefTab({
         </div>
       </Card>
 
-      <Card className="flex flex-col gap-4 p-5">
+      <Card className="flex flex-col gap-4 p-5 print:hidden">
         <div className="flex items-center gap-2">
           <Palette className="size-4 text-muted-foreground" aria-hidden />
           <h3 className="text-xs font-semibold uppercase tracking-[0.16em]">Your branding on the export</h3>
@@ -209,7 +220,7 @@ export function DraftBriefTab({
         </label>
       </Card>
 
-      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-secondary/50 p-5">
+      <div className="no-print flex flex-col gap-3 rounded-2xl border border-border bg-secondary/50 p-5 print:hidden">
         <div className="flex flex-wrap gap-2">
           <CopyButton label="Copy brief" getText={() => composeBrief(result, branding)} />
           <CopyButton label="Copy brief + questions" variant="outline" getText={() => composeAll(result, branding)} />
@@ -236,6 +247,7 @@ export function DraftBriefTab({
             </div>
           </div>
         )}
+        {shareError && <p role="alert" className="text-sm text-risk">{shareError}</p>}
         <p className="text-xs text-muted-foreground">Review the brief before sharing it with a client.</p>
       </div>
     </div>

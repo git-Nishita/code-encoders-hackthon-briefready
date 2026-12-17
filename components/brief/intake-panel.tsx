@@ -12,7 +12,7 @@ export interface Attachment {
   size: number
 }
 
-const MAX_BYTES = 6 * 1024 * 1024
+const MAX_BYTES = 5 * 1024 * 1024
 
 type SpeechResultEvent = {
   results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>
@@ -34,7 +34,12 @@ type SpeechRecognitionConstructor = new () => SpeechRecognitionLike
 function readAsBase64(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '')
+    reader.onload = () => {
+      const dataUrl = String(reader.result ?? '')
+      const separator = dataUrl.indexOf(',')
+      if (separator < 0) return reject(new Error('Invalid file data'))
+      resolve(dataUrl.slice(separator + 1))
+    }
     reader.onerror = () => reject(reader.error)
     reader.readAsDataURL(blob)
   })
@@ -49,6 +54,8 @@ export function IntakePanel({
   loading,
   loadingStage,
   error,
+  onRetry,
+  onStartFresh,
 }: {
   text: string
   onTextChange: (v: string) => void
@@ -58,6 +65,8 @@ export function IntakePanel({
   loading: boolean
   loadingStage: number
   error: string | null
+  onRetry: () => void
+  onStartFresh: () => void
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
@@ -65,22 +74,27 @@ export function IntakePanel({
   const recordingRef = useRef(false)
   const recordingTextRef = useRef('')
   const transcriptRef = useRef('')
+  const speechFailedRef = useRef(false)
+  const speechStopPromiseRef = useRef<Promise<void> | null>(null)
   const [recording, setRecording] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const [activeSample, setActiveSample] = useState<string | null>(null)
 
   async function attachBlob(blob: Blob, name: string) {
     if (blob.size > MAX_BYTES) {
-      setLocalError('That file is over 6 MB. Try a smaller screenshot or a shorter note.')
+      setLocalError('That file is over 5 MB. Try a smaller screenshot or a shorter note.')
       return
     }
-    if (blob.type && !/^(image\/(png|jpeg|webp|gif|heic)|application\/pdf|audio\/(webm|ogg|mpeg|mp4|wav|x-m4a|m4a|aac))(;.*)?$/i.test(blob.type)) {
-      setLocalError(`This file type (${blob.type}) is not supported. Use an image, PDF, or audio file.`)
+    const extension = name.toLowerCase().split('.').pop() ?? ''
+    const extensionTypes: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', pdf: 'application/pdf', webm: 'audio/webm', ogg: 'audio/ogg', mp3: 'audio/mpeg', mp4: 'audio/mp4', m4a: 'audio/mp4', wav: 'audio/wav', aac: 'audio/aac' }
+    const mediaType = blob.type || extensionTypes[extension] || 'application/octet-stream'
+    if (!/^(image\/(png|jpeg|webp|gif|heic)|application\/pdf|audio\/(webm|ogg|mpeg|mp4|wav|x-m4a|m4a|aac))(;.*)?$/i.test(mediaType)) {
+      setLocalError(`This file type (${mediaType}) is not supported. Use PNG, JPEG, WebP, GIF, HEIC, PDF, WebM, Ogg, MP3, MP4/M4A, WAV, or AAC.`)
       return
     }
     setLocalError(null)
     try {
-      onAttachmentChange({ name, mediaType: blob.type || 'application/octet-stream', data: await readAsBase64(blob), size: blob.size })
+      onAttachmentChange({ name, mediaType, data: await readAsBase64(blob), size: blob.size })
     } catch {
       setLocalError('This file could not be read in the browser. Try a different file.')
     }
@@ -89,17 +103,36 @@ export function IntakePanel({
   async function toggleRecording() {
     if (recording) {
       recordingRef.current = false
-      recognitionRef.current?.stop()
+      const recognition = recognitionRef.current
+      if (recognition) {
+        speechStopPromiseRef.current = new Promise((resolve) => {
+          let settled = false
+          const finish = () => {
+            if (settled) return
+            settled = true
+            resolve()
+          }
+          recognition.onend = finish
+          window.setTimeout(finish, 1500)
+          try {
+            recognition.stop()
+          } catch {
+            finish()
+          }
+        })
+      }
       recorderRef.current?.stop()
       return
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const options = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find((type) => MediaRecorder.isTypeSupported(type))
+      const options = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find((type) => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(type))
       const recorder = new MediaRecorder(stream, options ? { mimeType: options } : undefined)
       const chunks: Blob[] = []
       recordingTextRef.current = text
       transcriptRef.current = ''
+      speechFailedRef.current = false
+      speechStopPromiseRef.current = null
       recordingRef.current = true
 
       const speechWindow = window as Window & {
@@ -128,7 +161,16 @@ export function IntakePanel({
             onTextChange([prefix, transcriptRef.current].filter(Boolean).join(prefix ? '\n\n' : ''))
           }
           recognition.onerror = () => {
-            // Keep the audio recording running; the user can still submit it for server-side transcription.
+            speechFailedRef.current = true
+            // Keep recording audio so it can still be submitted for server-side transcription.
+          }
+          recognition.onend = () => {
+            if (!recordingRef.current || speechFailedRef.current) return
+            try {
+              recognition.start()
+            } catch {
+              speechFailedRef.current = true
+            }
           }
           recognition.start()
           recognitionRef.current = recognition
@@ -141,8 +183,7 @@ export function IntakePanel({
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop())
         setRecording(false)
-        // Give the recognizer time to deliver its final result after stop() is called.
-        await new Promise((resolve) => window.setTimeout(resolve, 300))
+        await speechStopPromiseRef.current
         if (transcriptRef.current.trim()) {
           setLocalError(null)
           onAttachmentChange(null)
@@ -163,14 +204,15 @@ export function IntakePanel({
     }
   }
 
-  const canSubmit = (text.trim().length > 0 || attachment) && !loading && !recording
+  const shortInput = text.trim().length > 0 && text.trim().length < 15 && !attachment
+  const canSubmit = (text.trim().length > 0 || attachment) && !shortInput && !loading && !recording
   const hasContent = text.trim().length > 0 || Boolean(attachment)
   const AttachIcon = attachment?.mediaType.startsWith('image') ? ImageIcon : attachment?.mediaType.startsWith('audio') ? Mic : FileText
   const shownError = localError ?? error
   const stages = [
-    'Scanning exact client wording...',
-    'Flagging vague adjectives & assumptions...',
-    'Auditing missing scope & drafting client questions...',
+    'Analyzing inquiry...',
+    'Structuring deliverables...',
+    'Finalizing brief...',
   ]
   const sampleIcons = [Layers3, ShoppingBag, Palette]
 
@@ -187,11 +229,13 @@ export function IntakePanel({
             onTextChange(e.target.value)
             if (!recordingRef.current) recordingTextRef.current = e.target.value
             setActiveSample(null)
+            if (localError) setLocalError(null)
           }}
           maxLength={12000}
           placeholder="Paste the client's message here — typos, emojis and all."
           className="intake-message min-h-56 w-full resize-y rounded-2xl border border-input bg-background/60 p-4 text-[15px] leading-relaxed outline-none transition-all duration-200 placeholder:text-muted-foreground focus-visible:border-accent/60 focus-visible:ring-2 focus-visible:ring-accent/20"
         />
+        {shortInput && <p role="status" className="mt-2 rounded-xl border border-unclear/30 bg-unclear/10 px-3 py-2 text-sm text-foreground">Add at least 15 characters so BriefReady can find real requirements, or pick a sample inquiry below.</p>}
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <span>Or attach:</span>
           <input
@@ -216,6 +260,7 @@ export function IntakePanel({
             <Paperclip className="size-3.5" aria-hidden />
             Screenshot, PDF or audio
           </button>
+          <span className="text-xs text-muted-foreground">Max 5 MB</span>
           <button
             type="button"
             onClick={toggleRecording}
@@ -229,6 +274,7 @@ export function IntakePanel({
             {recording ? <Square className="size-3.5 fill-current" aria-hidden /> : <Mic className="size-3.5" aria-hidden />}
             {recording ? 'Stop recording' : 'Record voice note'}
           </button>
+          {(text || attachment) && !loading && !recording && <button type="button" onClick={() => { setLocalError(null); onStartFresh() }} className="ml-auto rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground">Start fresh</button>}
         </div>
         {recording && <p className="mt-2 text-xs text-muted-foreground" role="status">Your words will appear here as you speak. Audio recording is kept as a fallback.</p>}
         {attachment && (
@@ -303,9 +349,10 @@ export function IntakePanel({
         )}
         <p className="text-center text-xs text-muted-foreground">Quotes are matched back to your text — nothing is invented.</p>
         {shownError && (
-          <p role="alert" className="rounded-xl bg-risk/10 px-3 py-2 text-sm text-risk">
-            {shownError}
-          </p>
+          <div role="alert" className="flex flex-col gap-2 rounded-xl border border-risk/20 bg-risk/10 px-3 py-2 text-sm text-risk sm:flex-row sm:items-center sm:justify-between">
+            <span>{shownError}</span>
+            {!shortInput && !localError && <button type="button" disabled={loading} onClick={onRetry} className="w-fit rounded-full border border-risk/30 px-3 py-1 text-xs font-semibold hover:bg-risk/10 disabled:opacity-60">Retry</button>}
+          </div>
         )}
       </div>
     </div>

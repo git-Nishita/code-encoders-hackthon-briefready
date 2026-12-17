@@ -1,4 +1,4 @@
-import { generateText, Output } from 'ai'
+import { generateText, Output, gateway, transcribe } from 'ai'
 import { z } from 'zod'
 import { findQuote } from '@/lib/quotes'
 import { rulesAudit } from '@/lib/rules-audit'
@@ -8,8 +8,8 @@ export const maxDuration = 60
 
 const MODEL = 'google/gemini-3.8-flash'
 const MAX_TEXT = 12000
-const MAX_FILE_BYTES = 6 * 1024 * 1024
-const ALLOWED_MEDIA = /^(image\/(png|jpeg|webp|gif|heic)|application\/pdf|audio\/(webm|ogg|mpeg|mp4|wav|x-m4a|m4a|aac))(;.*)?$/
+const MAX_FILE_BYTES = 5 * 1024 * 1024
+const ALLOWED_MEDIA = /^(image\/(png|jpeg|webp|gif|heic)|application\/pdf|audio\/(webm|ogg|mpeg|mp4|wav|x-m4a|m4a|aac))(;.*)?$/i
 const SUPPORTED_MEDIA_LABEL = 'PNG, JPEG, WebP, GIF, HEIC, PDF, or WebM, Ogg, MP3, MP4/M4A, WAV, or AAC audio'
 
 const requestSchema = z.object({
@@ -25,11 +25,11 @@ const requestSchema = z.object({
 })
 
 const SECTION_KEYS = [
-  ['overview', 'Project overview'],
+  ['overview', 'Summary'],
   ['goals', 'Goals'],
-  ['scope', 'Scope & features'],
+  ['scope', 'Scope & deliverables'],
   ['timeline', 'Timeline'],
-  ['budget', 'Budget'],
+  ['budget', 'Budget & constraints'],
   ['content', 'Content & assets'],
   ['approvals', 'Approvals & revisions'],
 ] as const
@@ -129,7 +129,7 @@ export async function POST(req: Request) {
         return Response.json({ error: `Unsupported attachment type. Use ${SUPPORTED_MEDIA_LABEL}.` }, { status: 415 })
       }
       if (fileIssue?.path.includes('data')) {
-        return Response.json({ error: 'Attachments must be 6 MB or smaller. Try a smaller file or shorter recording.' }, { status: 413 })
+        return Response.json({ error: 'Attachments must be 5 MB or smaller. Try a smaller file or shorter recording.' }, { status: 413 })
       }
       if (error.issues.some((issue) => issue.path[0] === 'text')) {
         return Response.json({ error: 'The message is too long. Please keep it under 12,000 characters.' }, { status: 413 })
@@ -143,17 +143,25 @@ export async function POST(req: Request) {
   if (!text && !file) {
     return Response.json({ error: 'Paste a client message or attach a file first.' }, { status: 400 })
   }
+  if (!file && text.length < 15) {
+    return Response.json({ error: 'Add a little more detail (at least 15 characters), or choose a sample inquiry.' }, { status: 400 })
+  }
 
-  const content: Array<{ type: 'text'; text: string } | { type: 'file'; mediaType: string; data: string }> = []
+  let attachmentTranscript = ''
+  const audioFile = file?.mediaType.toLowerCase().startsWith('audio/') ? file : null
+  const visualFile = audioFile ? null : file
+  const content: Array<{ type: 'text'; text: string } | { type: 'file'; mediaType: string; data: string; filename?: string }> = []
   if (text) {
     content.push({ type: 'text', text: `CLIENT MESSAGE (pasted text):\n<<<\n${text}\n>>>` })
   }
-  if (file) {
+  if (audioFile) {
+    content.push({ type: 'text', text: 'A voice recording is attached. Transcribe it word for word, then analyze only what was actually said.' })
+  } else if (visualFile) {
     content.push({
       type: 'text',
       text: 'The client message is also attached. Transcribe its words verbatim into sourceText, then quote from that transcription.',
     })
-    content.push({ type: 'file', mediaType: file.mediaType.split(';')[0], data: file.data })
+    content.push({ type: 'file', mediaType: visualFile.mediaType.split(';')[0], data: visualFile.data, ...(visualFile.name ? { filename: visualFile.name } : {}) })
   }
 
   try {
@@ -162,14 +170,28 @@ export async function POST(req: Request) {
       throw new Error('AI Gateway credentials are missing. Set AI_GATEWAY_API_KEY in the server environment.')
     }
 
+    if (audioFile) {
+      const audio = Buffer.from(audioFile.data, 'base64')
+      const transcription = await transcribe({
+        model: gateway.transcriptionModel('google/gemini-3.5-transcribe'),
+        audio,
+        abortSignal: req.signal,
+        maxRetries: 1,
+      })
+      attachmentTranscript = transcription.text.trim()
+      if (!attachmentTranscript) throw new Error('The transcription service returned no speech. Try a clearer recording or use live voice transcription.')
+      content.push({ type: 'text', text: `CLIENT MESSAGE (transcribed voice note):\n<<<\n${attachmentTranscript}\n>>>` })
+    }
+
     const { output } = await generateText({
       model: MODEL,
       system: SYSTEM,
       output: Output.object({ schema: analysisSchema }),
       messages: [{ role: 'user', content }],
+      abortSignal: req.signal,
     })
 
-    const transcript = file ? output.sourceText.trim() : ''
+    const transcript = visualFile ? output.sourceText.trim() : attachmentTranscript
     const sourceText = [text, transcript].filter(Boolean).join('\n\n— From attachment —\n\n')
 
     const verify = (quote: string) => (quote ? findQuote(sourceText, quote) : null)
@@ -188,11 +210,18 @@ export async function POST(req: Request) {
       requirements,
       assumptions: output.assumptions.map((a) => ({ id: id(), ...a })),
       risks: output.risks.map((r) => ({ id: id(), ...r, quote: verify(r.quote)?.text ?? '' })),
-      sections: SECTION_KEYS.map(([key, label]) => ({
-        key,
-        label,
-        value: output.brief[key]?.trim() || TBC,
-      })),
+      sections: [
+        ...SECTION_KEYS.map(([key, label]) => ({
+          key,
+          label,
+          value: output.brief[key]?.trim() || TBC,
+        })),
+        {
+          key: 'missing',
+          label: 'Missing info',
+          value: requirements.filter((r) => r.status !== 'confirmed').map((r) => `• ${r.topic}: ${r.statement}`).join('\n') || 'None identified.',
+        },
+      ],
       deliverables: output.deliverables.map((d) => {
         const match = verify(d.quote)
         return {
@@ -212,19 +241,26 @@ export async function POST(req: Request) {
   } catch (error) {
     const details = describeAiError(error)
     console.error(`[brief] AI request failed (HTTP ${details.status ?? 'unknown'}${details.code ? `, code ${details.code}` : ''})`, details.message)
-    if (!text) {
+    const fallbackText = [text, attachmentTranscript].filter(Boolean).join('\n\n— From voice note —\n\n')
+    if (!fallbackText) {
       const reason = details.message.toLowerCase().includes('credentials are missing')
         ? 'The server is missing its AI Gateway key. Add AI_GATEWAY_API_KEY to the deployment environment.'
+        : details.message.toLowerCase().includes('returned no speech')
+          ? 'No clear speech was detected in the audio. Try a clearer recording or use Record voice note to add live text.'
         : `The attachment could not be read by the AI service${details.status ? ` (HTTP ${details.status})` : ''}. Try another supported file, or use the voice transcription in the message box.`
       return Response.json(
         { error: reason },
         { status: 503 },
       )
     }
-    const fallback = { ...rulesAudit(text, started), engine: 'rules' } satisfies BriefResult
+    const fallback = { ...rulesAudit(fallbackText, started), engine: 'rules' } satisfies BriefResult
     return Response.json({
       ...fallback,
-      ...(file ? { warning: 'The attachment could not be read, so only the text in the message box was processed. Try another supported file or use live voice transcription.' } : {}),
+      ...(file ? {
+        warning: audioFile && attachmentTranscript
+          ? 'Your voice note was transcribed. The AI structuring service was unavailable, so this draft uses the local rules audit.'
+          : 'The attachment could not be read, so only the text in the message box was processed. Try another supported file or use live voice transcription.',
+      } : {}),
     })
   }
 }

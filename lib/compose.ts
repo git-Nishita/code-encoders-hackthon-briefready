@@ -2,23 +2,23 @@ import type { BriefResult, Branding } from './brief-types'
 
 export function composeBrief(r: BriefResult, b: Branding) {
   const lines: string[] = []
-  lines.push(`PROJECT BRIEF — ${r.projectTitle}`)
+  lines.push(`# Project brief — ${r.projectTitle}`)
   if (b.studio.trim()) lines.push(`Prepared by ${b.studio.trim()}${b.email.trim() ? ` · ${b.email.trim()}` : ''}`)
   lines.push('Status: DRAFT — items marked "To be confirmed" need your answer.')
   lines.push('')
   for (const s of r.sections) {
-    lines.push(s.label.toUpperCase())
+    lines.push(`## ${s.label}`)
     lines.push(s.value.trim() || 'To be confirmed')
     lines.push('')
   }
-  lines.push('DELIVERABLES')
+  lines.push('## Deliverables')
   for (const d of r.deliverables) {
     lines.push(`[${d.done ? 'x' : ' '}] ${d.item}${d.status === 'to_be_confirmed' ? ' (to be confirmed)' : ''}`)
   }
   lines.push('')
   const missing = r.requirements.filter((q) => q.status !== 'confirmed')
-  if (missing.length) {
-    lines.push('STILL OPEN')
+  if (missing.length && !r.sections.some((section) => section.key === 'missing')) {
+    lines.push('## Still open')
     for (const m of missing) lines.push(`• ${m.topic}: ${m.statement}`)
     lines.push('')
   }

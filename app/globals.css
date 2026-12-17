@@ -254,3 +254,44 @@ body > * {
 button, a, input, textarea, select, summary {
   transition: all 200ms ease;
 }
+
+@media print {
+  @page { margin: 16mm; }
+
+  html, body {
+    background: #fff !important;
+    color: #171717 !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  body * { visibility: hidden !important; }
+  [data-print-brief], [data-print-brief] * { visibility: visible !important; }
+  [data-print-brief] {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+    background: #fff !important;
+    color: #171717 !important;
+    box-shadow: none !important;
+  }
+  [data-print-brief] * {
+    color: #242424 !important;
+    background: #fff !important;
+    border-color: #dedede !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  [data-print-brief] textarea {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    resize: none !important;
+    field-sizing: content;
+  }
+  [data-print-brief] .print\:hidden { display: none !important; }
+  [data-print-brief] > * { break-inside: avoid; }
+  [data-print-brief] a::after { content: none !important; }
+}

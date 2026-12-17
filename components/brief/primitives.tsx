@@ -73,29 +73,45 @@ export function EditableText({
 export function CopyButton({
   getText,
   label,
-  copiedLabel = 'Copied',
+  copiedLabel = 'Copied!',
   variant = 'solid',
   className,
+  disabled = false,
 }: {
   getText: () => string
   label: string
   copiedLabel?: string
   variant?: 'solid' | 'outline'
   className?: string
+  disabled?: boolean
 }) {
   const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
   async function copy() {
+    setCopied(false)
+    setCopyFailed(false)
     const text = getText()
+    let success = false
     try {
       await navigator.clipboard.writeText(text)
+      success = true
     } catch {
-      const ta = document.createElement('textarea')
-      ta.value = text
-      document.body.appendChild(ta)
-      ta.select()
-      document.execCommand('copy')
-      ta.remove()
+      try {
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.setAttribute('readonly', '')
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        success = document.execCommand('copy')
+        ta.remove()
+      } catch {
+        success = false
+      }
     }
+    setCopyFailed(!success)
+    if (!success) return
     setCopied(true)
     setTimeout(() => setCopied(false), 1800)
   }
@@ -103,16 +119,18 @@ export function CopyButton({
     <button
       type="button"
       onClick={copy}
+      disabled={disabled}
       className={cn(
         'inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         variant === 'solid'
           ? 'bg-primary text-primary-foreground hover:bg-primary/90'
           : 'border border-border bg-card text-foreground hover:bg-secondary',
+        'disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
     >
       {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
-      <span aria-live="polite">{copied ? copiedLabel : label}</span>
+      <span aria-live="polite">{copied ? copiedLabel : copyFailed ? 'Copy failed' : label}</span>
     </button>
   )
 }
