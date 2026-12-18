@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { deflateSync } from 'node:zlib'
 import { applyCandidatesToBrief, extractReplyCandidatesRules } from '../lib/apply-reply'
+import { extractPdfText } from '../lib/extract-pdf-text'
 import { buildBriefPdfBytes, fromBriefResultToPdfInput } from '../lib/pdf-export'
 import { findQuote } from '../lib/quotes'
 import { rulesAudit } from '../lib/rules-audit'
@@ -117,4 +119,21 @@ test('buildBriefPdfBytes creates a valid PDF matching the brief and approval sta
   assert.ok(text.includes(brief.projectTitle))
   assert.ok(text.includes('BR-TEST99'))
   assert.ok(text.includes('Ananya'))
+
+  // Also verify our PDF extractor can round-trip text from generated PDFs
+  const extracted = extractPdfText(Buffer.from(bytes).toString('base64'))
+  assert.ok(extracted.includes(brief.projectTitle), 'extractPdfText should extract text from uncompressed PDFs')
+})
+
+test('extractPdfText decodes FlateDecode compressed PDF streams', () => {
+  const contentStream = 'BT /F1 12 Tf 72 720 Td (We need a modern 6 page website by 25 May) Tj 0 -18 Td [(Budget is Rs. 45,000)] TJ ET'
+  const compressed = deflateSync(Buffer.from(contentStream, 'latin1'))
+  const pdf = Buffer.concat([
+    Buffer.from(`%PDF-1.4\n1 0 obj\n<< /Length ${compressed.length} /Filter /FlateDecode >>\nstream\n`, 'latin1'),
+    compressed,
+    Buffer.from('\nendstream\nendobj\n%%EOF\n', 'latin1'),
+  ])
+  const extracted = extractPdfText(pdf.toString('base64'))
+  assert.match(extracted, /modern 6 page website/i)
+  assert.match(extracted, /45,000/)
 })

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ClipboardList, FileText, MessageCircleQuestion, RotateCcw, ShieldCheck } from 'lucide-react'
 import type { Branding, BriefResult } from '@/lib/brief-types'
+import { extractTextFromImageClient } from '@/lib/client-ocr'
 import { composeAll } from '@/lib/compose'
 import { cn } from '@/lib/utils'
 import { IntakePanel, type Attachment } from './intake-panel'
@@ -49,20 +50,59 @@ export function BriefApp() {
     return () => window.clearInterval(timer)
   }, [loading])
 
+  async function postBrief(payload: { text: string; file: { mediaType: string; data: string; name: string } | null }) {
+    const res = await fetch('/api/brief', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const raw = await res.text()
+    let data: (BriefResult & { error?: string; code?: string }) | null = null
+    try {
+      data = raw ? JSON.parse(raw) : null
+    } catch {
+      data = null
+    }
+    return { res, data }
+  }
+
   async function build() {
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch('/api/brief', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          text,
-          file: attachment ? { mediaType: attachment.mediaType, data: attachment.data, name: attachment.name } : null,
-        }),
-      })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error ?? 'Something went wrong.')
+      const filePayload = attachment ? { mediaType: attachment.mediaType, data: attachment.data, name: attachment.name } : null
+      let { res, data } = await postBrief({ text, file: filePayload })
+
+      // If server AI is unavailable for a screenshot, fall back to browser OCR and re-run with extracted text
+      if (!res.ok && data?.code === 'AI_UNAVAILABLE_FOR_IMAGE' && attachment?.mediaType.startsWith('image/')) {
+        try {
+          const ocrText = await extractTextFromImageClient(attachment.mediaType, attachment.data)
+          if (ocrText) {
+            const combinedText = [text.trim(), ocrText].filter(Boolean).join('\n\n')
+            setText(combinedText)
+            ;({ res, data } = await postBrief({ text: combinedText, file: null }))
+            if (res.ok && data) {
+              data = { ...data, hasTranscript: true }
+            }
+          } else {
+            throw new Error('No readable text could be found in that screenshot. Try pasting the message text directly.')
+          }
+        } catch (ocrErr) {
+          throw new Error(
+            ocrErr instanceof Error
+              ? ocrErr.message
+              : 'Could not read text from the screenshot while the AI model is unavailable. Paste the message as text instead.',
+          )
+        }
+      }
+
+      if (!res.ok || !data) {
+        if (res.status === 413) {
+          throw new Error('That attachment is too large for the server. Try a smaller PDF or screenshot.')
+        }
+        throw new Error(data?.error ?? `Request failed (${res.status}). Please try again.`)
+      }
+
       setResult(data)
       setTab('understanding')
       requestAnimationFrame(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))

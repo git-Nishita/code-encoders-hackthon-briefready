@@ -1,5 +1,6 @@
 import { generateText, Output } from 'ai'
 import { z } from 'zod'
+import { extractPdfText } from '@/lib/extract-pdf-text'
 import { findQuote } from '@/lib/quotes'
 import { rulesAudit } from '@/lib/rules-audit'
 import { verifyBriefSections } from '@/lib/verify-brief'
@@ -10,7 +11,14 @@ export const maxDuration = 60
 const MODEL = process.env.BRIEFREADY_MODEL ?? 'google/gemini-3.5-flash'
 const MAX_TEXT = 12000
 const MAX_FILE_BYTES = 6 * 1024 * 1024
-const ALLOWED_MEDIA = /^(image\/(png|jpeg|webp|gif|heic)|application\/pdf|audio\/(webm|ogg|mpeg|mp3|mp4|wav|x-wav|wave|x-m4a|m4a|aac|flac|opus))(;.*)?$/
+const ALLOWED_MEDIA = /^(image\/(png|jpeg|jpg|webp|gif|heic|heif|bmp)|application\/(pdf|x-pdf)|audio\/(webm|ogg|mpeg|mp3|mp4|wav|x-wav|wave|x-m4a|m4a|aac|flac|opus))(;.*)?$/i
+
+function normalizeMediaType(mediaType: string): string {
+  const base = mediaType.split(';')[0].trim().toLowerCase()
+  if (base === 'image/jpg') return 'image/jpeg'
+  if (base === 'application/x-pdf') return 'application/pdf'
+  return base
+}
 
 const requestSchema = z.object({
   text: z.string().max(MAX_TEXT).default(''),
@@ -139,7 +147,7 @@ export async function POST(req: Request) {
   }
 
   const text = body.text.trim()
-  const file = body.file ?? null
+  const file = body.file ? { ...body.file, mediaType: normalizeMediaType(body.file.mediaType) } : null
   if (!text && !file) {
     return Response.json({ error: 'Paste a client message or attach a file first.' }, { status: 400 })
   }
@@ -153,16 +161,30 @@ export async function POST(req: Request) {
       type: 'text',
       text: 'The client message is also attached. Transcribe its words verbatim into sourceText, then quote from that transcription.',
     })
-    content.push({ type: 'file', mediaType: file.mediaType.split(';')[0], data: file.data })
+    content.push({ type: 'file', mediaType: file.mediaType, data: file.data })
   }
 
-  try {
-    const { output } = await generateText({
-      model: MODEL,
+  async function runModel(modelId: string) {
+    return generateText({
+      model: modelId,
       system: SYSTEM,
       output: Output.object({ schema: analysisSchema }),
       messages: [{ role: 'user', content }],
     })
+  }
+
+  try {
+    let output: z.infer<typeof analysisSchema>
+    try {
+      ;({ output } = await runModel(MODEL))
+    } catch (primaryErr) {
+      const hasAiCreds = Boolean(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN || process.env.GOOGLE_GENERATIVE_AI_API_KEY)
+      if (hasAiCreds && MODEL === 'google/gemini-3.5-flash') {
+        ;({ output } = await runModel('google/gemini-2.5-flash'))
+      } else {
+        throw primaryErr
+      }
+    }
 
     const transcript = file ? output.sourceText.trim() : ''
     const sourceText = [text, transcript].filter(Boolean).join('\n\n— From attachment —\n\n')
@@ -215,9 +237,34 @@ export async function POST(req: Request) {
     return Response.json(result)
   } catch (error) {
     console.error('[brief] AI generation failed, using rule-based audit', error instanceof Error ? error.message : error)
-    if (!text) {
+
+    if (file?.mediaType === 'application/pdf') {
+      const pdfText = extractPdfText(file.data)
+      const combined = [text, pdfText].filter(Boolean).join('\n\n— From PDF —\n\n')
+      if (combined) {
+        return Response.json({ ...rulesAudit(combined, started), hasTranscript: true, engine: 'rules' } satisfies BriefResult)
+      }
       return Response.json(
-        { error: 'Reading attachments needs the AI model, which is unavailable right now. Paste the message as text (or enable browser speech recognition while recording).' },
+        {
+          code: 'AI_UNAVAILABLE_FOR_SCANNED_PDF',
+          error: 'This PDF appears to be scanned images with no selectable text, and the AI model is unavailable right now. Paste the message as text or upload a screenshot instead.',
+        },
+        { status: 503 },
+      )
+    }
+
+    if (!text) {
+      if (file?.mediaType.startsWith('image/')) {
+        return Response.json(
+          {
+            code: 'AI_UNAVAILABLE_FOR_IMAGE',
+            error: 'Reading screenshots on the server needs the AI model, which is unavailable right now.',
+          },
+          { status: 503 },
+        )
+      }
+      return Response.json(
+        { error: 'Reading this attachment needs the AI model, which is unavailable right now. Paste the message as text (or enable browser speech recognition while recording).' },
         { status: 503 },
       )
     }

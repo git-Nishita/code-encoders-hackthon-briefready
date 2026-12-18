@@ -40,7 +40,32 @@ interface SpeechRecognitionLike {
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike
 
-const MAX_BYTES = 6 * 1024 * 1024
+// Keep raw payload <= 3 MB (~4.1 MB base64 JSON) so serverless request limits (4.5 MB) never fail with 413
+const MAX_BYTES = 3 * 1024 * 1024
+const IMAGE_COMPRESS_THRESHOLD = 1.2 * 1024 * 1024
+const MAX_IMAGE_DIM = 2000
+
+const EXT_TO_MEDIA: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  heic: 'image/heic',
+  heif: 'image/heif',
+  bmp: 'image/bmp',
+  pdf: 'application/pdf',
+  webm: 'audio/webm',
+  ogg: 'audio/ogg',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  flac: 'audio/flac',
+  opus: 'audio/opus',
+}
+
+const SUPPORTED_MEDIA = /^(image\/(png|jpeg|webp|gif|heic|heif|bmp)|application\/pdf|audio\/(webm|ogg|mpeg|mp3|mp4|wav|x-wav|wave|x-m4a|m4a|aac|flac|opus))$/
 
 const PREFERRED_AUDIO_TYPES = [
   'audio/webm;codecs=opus',
@@ -54,6 +79,60 @@ const PREFERRED_AUDIO_TYPES = [
 function pickRecorderMimeType(): string {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return ''
   return PREFERRED_AUDIO_TYPES.find((t) => MediaRecorder.isTypeSupported(t)) ?? ''
+}
+
+function resolveMediaType(blob: Blob, name: string): string {
+  let raw = (blob.type || '').split(';')[0].trim().toLowerCase()
+  if (raw === 'image/jpg') raw = 'image/jpeg'
+  if (raw === 'application/x-pdf') raw = 'application/pdf'
+  if (raw && raw !== 'application/octet-stream') return raw
+
+  const ext = name.split('.').pop()?.toLowerCase() ?? ''
+  return EXT_TO_MEDIA[ext] ?? (raw || 'application/octet-stream')
+}
+
+async function compressImageIfNeeded(blob: Blob, mediaType: string): Promise<{ blob: Blob; mediaType: string }> {
+  if (!mediaType.startsWith('image/') || mediaType === 'image/gif') {
+    return { blob, mediaType }
+  }
+  const needsConvert = mediaType === 'image/bmp' || mediaType === 'image/heic' || mediaType === 'image/heif'
+  if (blob.size <= IMAGE_COMPRESS_THRESHOLD && !needsConvert) {
+    return { blob, mediaType }
+  }
+
+  try {
+    const bitmapUrl = URL.createObjectURL(blob)
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('Image decode failed'))
+      el.src = bitmapUrl
+    })
+    URL.revokeObjectURL(bitmapUrl)
+
+    const scale = Math.min(1, MAX_IMAGE_DIM / Math.max(img.naturalWidth || 1, img.naturalHeight || 1))
+    const width = Math.max(1, Math.round((img.naturalWidth || 1) * scale))
+    const height = Math.max(1, Math.round((img.naturalHeight || 1) * scale))
+
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return { blob, mediaType }
+
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, width, height)
+    ctx.drawImage(img, 0, 0, width, height)
+
+    const targetType = 'image/jpeg'
+    const compressed = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, targetType, 0.86))
+    if (compressed && compressed.size > 0 && (compressed.size < blob.size || needsConvert)) {
+      return { blob: compressed, mediaType: targetType }
+    }
+  } catch {
+    // Fall back to original blob if browser canvas cannot decode HEIC etc.
+  }
+  return { blob, mediaType }
 }
 
 function readAsBase64(blob: Blob) {
@@ -137,11 +216,24 @@ export function IntakePanel({
   const [interimTranscript, setInterimTranscript] = useState('')
   const [voiceLang, setVoiceLang] = useState<'en-IN' | 'en-US' | 'hi-IN'>('en-IN')
   const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null)
+  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const [activeSample, setActiveSample] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!attachment || !attachment.mediaType.startsWith('audio')) {
+    if (!attachment) {
+      setAudioPreviewUrl(null)
+      setImagePreviewUrl(null)
+      return
+    }
+    if (attachment.mediaType.startsWith('image/')) {
+      setAudioPreviewUrl(null)
+      setImagePreviewUrl(`data:${attachment.mediaType};base64,${attachment.data}`)
+      return
+    }
+    setImagePreviewUrl(null)
+    if (!attachment.mediaType.startsWith('audio/')) {
       setAudioPreviewUrl(null)
       return
     }
@@ -193,23 +285,30 @@ export function IntakePanel({
     setInterimTranscript('')
   }
 
-  async function attachBlob(blob: Blob, name: string) {
-    if (blob.size === 0) {
-      setLocalError('No audio was captured. Speak near the mic for at least a second and try again.')
+  async function attachBlob(rawBlob: Blob, name: string) {
+    if (rawBlob.size === 0) {
+      setLocalError('That file appears empty. Please try another file or record again.')
       return
     }
+    const resolvedType = resolveMediaType(rawBlob, name)
+    if (!SUPPORTED_MEDIA.test(resolvedType)) {
+      setLocalError(`Unsupported file type (${resolvedType}). Attach a PNG, JPEG, WebP, GIF, PDF, or audio file.`)
+      return
+    }
+
+    const { blob, mediaType } = await compressImageIfNeeded(rawBlob, resolvedType)
     if (blob.size > MAX_BYTES) {
-      setLocalError('That file is over 6 MB. Try a smaller screenshot or a shorter note.')
+      setLocalError('That file is over 3 MB. Try a smaller PDF, a cropped screenshot, or a shorter voice note.')
       return
     }
-    const baseType = (blob.type || 'application/octet-stream').split(';')[0].trim() || 'audio/webm'
+
     const data = await readAsBase64(blob)
     if (!data) {
-      setLocalError('Could not read the recorded audio. Please try again or attach an audio file.')
+      setLocalError('Could not read the attached file. Please try again.')
       return
     }
     setLocalError(null)
-    onAttachmentChange({ name, mediaType: baseType, data, size: blob.size })
+    onAttachmentChange({ name, mediaType, data, size: blob.size })
   }
 
   async function toggleRecording() {
@@ -277,7 +376,6 @@ export function IntakePanel({
       setElapsedSec(0)
       setInterimTranscript('')
 
-      // Optional live speech-to-text alongside MediaRecorder so voice notes also populate editable text
       const SpeechCtor = getSpeechRecognitionCtor()
       if (SpeechCtor) {
         try {
@@ -326,6 +424,21 @@ export function IntakePanel({
     }
   }
 
+  function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const items = e.clipboardData?.items
+    if (!items) return
+    for (const item of Array.from(items)) {
+      if (item.kind === 'file') {
+        const file = item.getAsFile()
+        if (file) {
+          e.preventDefault()
+          void attachBlob(file, file.name || 'Pasted screenshot.png')
+          return
+        }
+      }
+    }
+  }
+
   const canSubmit = (text.trim().length > 0 || attachment) && !loading && !recording
   const hasContent = text.trim().length > 0 || Boolean(attachment)
   const AttachIcon = attachment?.mediaType.startsWith('image') ? ImageIcon : attachment?.mediaType.startsWith('audio') ? Mic : FileText
@@ -338,7 +451,25 @@ export function IntakePanel({
   const sampleIcons = [Layers3, ShoppingBag, Palette, MessageSquareText]
 
   return (
-    <div className="intake-surface group/intake relative flex flex-col gap-5 rounded-3xl border border-white/10 bg-card p-5 shadow-[0_1px_2px_rgba(40,30,20,0.04)] transition-all duration-200 focus-within:border-accent/45 focus-within:shadow-[0_0_32px_rgba(217,138,108,0.13)] md:p-7">
+    <div
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault()
+          setDragging(true)
+        }
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDragging(false)
+        const f = e.dataTransfer?.files?.[0]
+        if (f) void attachBlob(f, f.name)
+      }}
+      className={cn(
+        'intake-surface group/intake relative flex flex-col gap-5 rounded-3xl border border-white/10 bg-card p-5 shadow-[0_1px_2px_rgba(40,30,20,0.04)] transition-all duration-200 focus-within:border-accent/45 focus-within:shadow-[0_0_32px_rgba(217,138,108,0.13)] md:p-7',
+        dragging && 'border-accent ring-2 ring-accent/35',
+      )}
+    >
       <div>
         <label htmlFor="request" className="sr-only">
           Client request
@@ -346,12 +477,13 @@ export function IntakePanel({
         <textarea
           id="request"
           value={text}
+          onPaste={handlePaste}
           onChange={(e) => {
             onTextChange(e.target.value)
             setActiveSample(null)
           }}
           maxLength={12000}
-          placeholder="Paste the client's message here — typos, emojis, Hinglish chats and all."
+          placeholder="Paste the client's message or screenshot here (Ctrl+V) — typos, emojis, Hinglish chats and all."
           className="intake-message min-h-56 w-full resize-y rounded-2xl border border-input bg-background/60 p-4 text-[15px] leading-relaxed outline-none transition-all duration-200 placeholder:text-muted-foreground focus-visible:border-accent/60 focus-visible:ring-2 focus-visible:ring-accent/20"
         />
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -359,7 +491,7 @@ export function IntakePanel({
           <input
             ref={fileRef}
             type="file"
-            accept="image/png,image/jpeg,image/webp,application/pdf,audio/*"
+            accept="image/*,.heic,.heif,application/pdf,.pdf,audio/*"
             className="sr-only"
             tabIndex={-1}
             aria-hidden
@@ -421,7 +553,11 @@ export function IntakePanel({
         {attachment && (
           <div className="mt-3 flex flex-col gap-2 rounded-xl border border-border bg-secondary/60 px-3 py-2 text-sm">
             <div className="flex items-center gap-3">
-              <AttachIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              {imagePreviewUrl ? (
+                <img src={imagePreviewUrl} alt={attachment.name} className="size-10 shrink-0 rounded-lg border border-border object-cover" />
+              ) : (
+                <AttachIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              )}
               <span className="min-w-0 flex-1 truncate">
                 {attachment.name} <span className="text-muted-foreground">· {Math.max(1, Math.round(attachment.size / 1024))} KB</span>
               </span>
