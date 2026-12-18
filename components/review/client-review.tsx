@@ -1,9 +1,11 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { BadgeCheck, Loader2, Mail, MessageSquareText } from 'lucide-react'
+import { BadgeCheck, Download, Loader2, Mail, MessageSquareText } from 'lucide-react'
+import { generateApprovalId, persistApproval } from '@/lib/approvals-store'
 import { decodeShare, emailLinks, type SharePayload } from '@/lib/compose'
-import { TBC } from '@/lib/brief-types'
+import { downloadBriefPdf, fromSharePayloadToPdfInput } from '@/lib/pdf-export'
+import { TBC, type ApprovalRecord } from '@/lib/brief-types'
 import { cn } from '@/lib/utils'
 
 export function ClientReview() {
@@ -11,6 +13,7 @@ export function ClientReview() {
   const [brief, setBrief] = useState<SharePayload | null>(null)
   const [name, setName] = useState('')
   const [approvedAt, setApprovedAt] = useState<Date | null>(null)
+  const [savedRecord, setSavedRecord] = useState<ApprovalRecord | null>(null)
 
   useEffect(() => {
     const hash = window.location.hash.slice(1)
@@ -23,6 +26,25 @@ export function ClientReview() {
       setState(data ? 'ready' : 'invalid')
     })
   }, [])
+
+  async function recordApproval(status: 'approved' | 'changes_requested') {
+    if (!brief) return
+    const now = new Date()
+    const record: ApprovalRecord = {
+      id: brief.id || generateApprovalId(),
+      briefTitle: brief.title,
+      studio: brief.studio,
+      email: brief.email,
+      clientName: name.trim() || 'Client',
+      status,
+      approvedAt: now.toISOString(),
+      deliverablesCount: brief.deliverables.length,
+      shareUrl: typeof window !== 'undefined' ? window.location.href : undefined,
+    }
+    if (status === 'approved') setApprovedAt(now)
+    setSavedRecord(record)
+    await persistApproval(record)
+  }
 
   if (state === 'loading')
     return (
@@ -42,8 +64,9 @@ export function ClientReview() {
   const accent = brief.accent || '#2a241f'
   const tbcCount = brief.sections.filter((s) => s.value.trim() === TBC).length + brief.deliverables.filter((d) => d.tbc).length
   const stamp = approvedAt?.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  const refCode = savedRecord?.id ?? brief.id
   const approvalBody = approvedAt
-    ? `Hi${brief.studio ? ` ${brief.studio}` : ''},\n\nI've reviewed the brief "${brief.title}" and I approve this scope.\n\nApproved by: ${name.trim()}\nScope agreed: ${stamp} (${approvedAt.toISOString()})\n\nDeliverables:\n${brief.deliverables.map((d) => `• ${d.item}${d.tbc ? ' (to be confirmed)' : ''}`).join('\n')}\n\nAnswers to your questions:\n${brief.questions.map((q, i) => `${i + 1}. ${q}\n   → `).join('\n')}`
+    ? `Hi${brief.studio ? ` ${brief.studio}` : ''},\n\nI've reviewed the brief "${brief.title}" and I approve this scope.\n\nApproved by: ${name.trim()}\nScope agreed: ${stamp} (${approvedAt.toISOString()})${refCode ? `\nReference ID: ${refCode}` : ''}\n\nDeliverables:\n${brief.deliverables.map((d) => `• ${d.item}${d.tbc ? ' (to be confirmed)' : ''}`).join('\n')}\n\nAnswers to your questions:\n${brief.questions.map((q, i) => `${i + 1}. ${q}\n   → `).join('\n')}`
     : ''
   const changesBody = `Hi${brief.studio ? ` ${brief.studio}` : ''},\n\nThanks for the brief "${brief.title}". Before I approve, I'd like to change:\n\n• `
   const approveLinks = emailLinks(brief.email, `Scope approved — ${brief.title}`, approvalBody)
@@ -52,13 +75,23 @@ export function ClientReview() {
   return (
     <article className="mx-auto flex max-w-3xl flex-col gap-8 px-4 py-10 md:py-16">
       <header className="flex flex-col gap-3 border-b-4 pb-6" style={{ borderColor: accent }}>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-          Project brief{brief.studio ? ` from ${brief.studio}` : ''} · for your review
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+            Project brief{brief.studio ? ` from ${brief.studio}` : ''} · for your review
+          </p>
+          <button
+            type="button"
+            onClick={() => downloadBriefPdf(fromSharePayloadToPdfInput(brief, savedRecord))}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-secondary"
+          >
+            <Download className="size-3.5" aria-hidden /> Download PDF
+          </button>
+        </div>
         <h1 className="font-serif text-4xl tracking-tight text-balance md:text-5xl">{brief.title}</h1>
         <p className="text-sm text-muted-foreground">
           Prepared {new Date(brief.createdAt).toLocaleDateString(undefined, { dateStyle: 'long' })}
           {tbcCount > 0 && ` · ${tbcCount} item${tbcCount > 1 ? 's' : ''} still to be confirmed`}
+          {brief.id && ` · Ref ${brief.id}`}
         </p>
       </header>
 
@@ -66,7 +99,8 @@ export function ClientReview() {
         <div role="status" className="flex items-center gap-3 rounded-2xl border border-confirmed/30 bg-confirmed/10 p-4 text-confirmed">
           <BadgeCheck className="size-6 shrink-0" aria-hidden />
           <p className="text-sm">
-            <strong className="font-semibold">Scope agreed</strong> by {name.trim()} on {stamp}. Send the confirmation below so it&apos;s on record.
+            <strong className="font-semibold">Scope agreed</strong> by {name.trim()} on {stamp}
+            {refCode ? ` (Saved · Ref ${refCode})` : ''}. Send the confirmation below so it&apos;s on record.
           </p>
         </div>
       )}
@@ -131,7 +165,7 @@ export function ClientReview() {
               <button
                 type="button"
                 disabled={name.trim().length < 2}
-                onClick={() => setApprovedAt(new Date())}
+                onClick={() => void recordApproval('approved')}
                 className="inline-flex flex-1 items-center justify-center gap-2 rounded-full px-5 py-3 font-medium text-primary-foreground disabled:opacity-50"
                 style={{ backgroundColor: accent }}
               >
@@ -139,6 +173,9 @@ export function ClientReview() {
               </button>
               <a
                 href={changeLinks.mailto}
+                onClick={() => {
+                  if (name.trim().length >= 2) void recordApproval('changes_requested')
+                }}
                 className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-5 py-3 text-sm font-medium hover:bg-secondary"
               >
                 <MessageSquareText className="size-4" aria-hidden /> Request changes
@@ -163,7 +200,7 @@ export function ClientReview() {
         )}
       </section>
 
-      <p className="text-center text-xs text-muted-foreground">Prepared with BriefReady. This brief is stored only in this link.</p>
+      <p className="text-center text-xs text-muted-foreground">Prepared with BriefReady. Approval status is saved for lookup by reference code.</p>
     </article>
   )
 }

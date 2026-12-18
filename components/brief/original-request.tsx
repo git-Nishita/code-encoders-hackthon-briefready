@@ -42,6 +42,11 @@ export function OriginalRequest({ result, activeRequirementId, onActivate }: { r
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Original request</p>
         <p className="text-xs text-muted-foreground">Read-only</p>
       </div>
+      {result.hasTranscript && (
+        <p className="rounded-xl border border-unclear/30 bg-unclear/10 px-3 py-2 text-xs leading-relaxed text-foreground">
+          Quotes from files and voice notes are matched against the transcript below — compare with your original recording or file.
+        </p>
+      )}
       <p className="whitespace-pre-wrap font-serif text-[17px] leading-relaxed">
         {segments.map((s, i) =>
           s.kind ? (

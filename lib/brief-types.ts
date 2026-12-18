@@ -30,6 +30,15 @@ export interface BriefSection {
   key: string
   label: string
   value: string
+  unsupportedLines?: string[]
+  edited?: boolean
+}
+
+export interface MindChange {
+  id: string
+  earlier: string
+  updated: string
+  quote: string
 }
 
 export interface Deliverable {
@@ -44,6 +53,7 @@ export interface Question {
   id: string
   question: string
   reason: string
+  answered?: boolean
 }
 
 export interface BriefResult {
@@ -56,8 +66,23 @@ export interface BriefResult {
   sections: BriefSection[]
   deliverables: Deliverable[]
   questions: Question[]
+  mindChanges?: MindChange[]
+  hasTranscript?: boolean
   elapsedMs: number
   engine?: 'ai' | 'rules'
+}
+
+export interface ApprovalRecord {
+  id: string
+  briefTitle: string
+  studio: string
+  email: string
+  clientName: string
+  status: 'approved' | 'changes_requested'
+  note?: string
+  approvedAt: string
+  deliverablesCount: number
+  shareUrl?: string
 }
 
 export interface Branding {

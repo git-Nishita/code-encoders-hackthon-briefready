@@ -60,6 +60,7 @@ export function emailLinks(to: string, subject: string, body: string) {
 
 export interface SharePayload {
   v: 1
+  id?: string
   title: string
   sections: { label: string; value: string }[]
   deliverables: { item: string; tbc: boolean }[]
@@ -72,9 +73,10 @@ export interface SharePayload {
   createdAt: string
 }
 
-export function toSharePayload(r: BriefResult, b: Branding): SharePayload {
+export function toSharePayload(r: BriefResult, b: Branding, id?: string): SharePayload {
   return {
     v: 1,
+    ...(id ? { id } : {}),
     title: r.projectTitle,
     sections: r.sections.map((s) => ({ label: s.label, value: s.value })),
     deliverables: r.deliverables.map((d) => ({ item: d.item, tbc: d.status === 'to_be_confirmed' })),

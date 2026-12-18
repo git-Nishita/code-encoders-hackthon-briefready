@@ -25,3 +25,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# test build & local approvals store
+/.test-dist/
+.briefready-approvals.json

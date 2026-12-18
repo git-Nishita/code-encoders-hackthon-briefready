@@ -1,9 +1,12 @@
 'use client'
 
-import { useState } from 'react'
-import { Check, ExternalLink, Link2, Loader2, Palette, Plus, Trash2 } from 'lucide-react'
-import { TBC, type Branding, type BriefResult } from '@/lib/brief-types'
+import { useEffect, useState } from 'react'
+import { AlertTriangle, BadgeCheck, Check, Download, ExternalLink, Link2, Loader2, Palette, Plus, Search, Trash2 } from 'lucide-react'
+import { TBC, type ApprovalRecord, type Branding, type BriefResult } from '@/lib/brief-types'
+import { generateApprovalId, lookupApprovals } from '@/lib/approvals-store'
 import { composeAll, composeBrief, encodeShare, toSharePayload } from '@/lib/compose'
+import { downloadBriefPdf, fromBriefResultToPdfInput } from '@/lib/pdf-export'
+import { verifyBriefSections } from '@/lib/verify-brief'
 import { cn } from '@/lib/utils'
 import { Badge, Card, CopyButton, EditableText, Quote } from './primitives'
 
@@ -28,15 +31,42 @@ export function DraftBriefTab({
   setBranding: (b: Branding) => void
 }) {
   const [shareUrl, setShareUrl] = useState<string | null>(null)
+  const [shareId, setShareId] = useState<string | null>(null)
   const [sharing, setSharing] = useState(false)
   const [linkCopied, setLinkCopied] = useState(false)
+  const [lookupQuery, setLookupQuery] = useState('')
+  const [approvals, setApprovals] = useState<ApprovalRecord[]>([])
+  const [lookingUp, setLookingUp] = useState(false)
   const done = result.deliverables.filter((d) => d.done).length
+  const unsupportedCount = result.sections.reduce((acc, s) => acc + (s.unsupportedLines?.length ?? 0), 0)
+
+  useEffect(() => {
+    let active = true
+    void lookupApprovals('').then((records) => {
+      if (active) setApprovals(records)
+    })
+    return () => {
+      active = false
+    }
+  }, [shareId])
+
+  async function runLookup(query: string) {
+    setLookingUp(true)
+    try {
+      const records = await lookupApprovals(query)
+      setApprovals(records)
+    } finally {
+      setLookingUp(false)
+    }
+  }
 
   async function createShare() {
     setSharing(true)
     try {
-      const hash = await encodeShare(toSharePayload(result, branding))
+      const id = shareId ?? generateApprovalId()
+      const hash = await encodeShare(toSharePayload(result, branding, id))
       const url = `${window.location.origin}/review#${hash}`
+      setShareId(id)
       setShareUrl(url)
       await navigator.clipboard.writeText(url).then(
         () => setLinkCopied(true),
@@ -47,13 +77,22 @@ export function DraftBriefTab({
     }
   }
 
+  const currentApproval = shareId ? approvals.find((a) => a.id === shareId) ?? null : null
+
   return (
     <div className="flex flex-col gap-6">
       <Card className="overflow-hidden">
         <div className="flex flex-col gap-1 border-b border-border p-5" style={{ borderTop: `4px solid ${branding.accent}` }}>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            Draft brief{branding.studio.trim() ? ` · ${branding.studio.trim()}` : ''}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+              Draft brief{branding.studio.trim() ? ` · ${branding.studio.trim()}` : ''}
+            </p>
+            {unsupportedCount > 0 ? (
+              <Badge tone="unclear">{unsupportedCount} unsupported line{unsupportedCount > 1 ? 's' : ''}</Badge>
+            ) : (
+              <Badge tone="confirmed">Brief lines verified</Badge>
+            )}
+          </div>
           <EditableText
             label="Project title"
             multiline={false}
@@ -66,16 +105,70 @@ export function DraftBriefTab({
         <dl className="divide-y divide-border">
           {result.sections.map((s) => {
             const isTbc = s.value.trim() === TBC
+            const unsupported = s.unsupportedLines ?? []
             return (
               <div key={s.key} className="grid gap-1 px-5 py-4 md:grid-cols-[11rem_1fr] md:gap-4">
-                <dt className="pt-1 text-sm font-medium text-muted-foreground">{s.label}</dt>
-                <dd>
+                <dt className="flex flex-col gap-1 pt-1">
+                  <span className="text-sm font-medium text-muted-foreground">{s.label}</span>
+                  {s.edited && <span className="text-[11px] font-medium text-accent">Edited by you</span>}
+                </dt>
+                <dd className="flex flex-col gap-2">
                   <EditableText
                     label={s.label}
                     value={s.value}
-                    onChange={(v) => update((r) => ({ ...r, sections: r.sections.map((x) => (x.key === s.key ? { ...x, value: v } : x)) }))}
+                    onChange={(v) =>
+                      update((r) => {
+                        const updated = r.sections.map((x) =>
+                          x.key === s.key ? { ...x, value: v, edited: true, unsupportedLines: [] } : x,
+                        )
+                        return { ...r, sections: verifyBriefSections(updated, r.sourceText) }
+                      })
+                    }
                     className={cn(isTbc && 'italic text-unclear')}
                   />
+                  {unsupported.length > 0 && (
+                    <div role="note" className="flex flex-col gap-1.5 rounded-xl border border-unclear/35 bg-unclear/10 px-3 py-2 text-xs">
+                      <p className="flex items-center gap-1.5 font-medium text-foreground">
+                        <AlertTriangle className="size-3.5 shrink-0 text-unclear" aria-hidden />
+                        Not backed by the client&apos;s message:
+                      </p>
+                      <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
+                        {unsupported.map((line, i) => (
+                          <li key={i}>{line}</li>
+                        ))}
+                      </ul>
+                      <div className="flex flex-wrap gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            update((r) => ({
+                              ...r,
+                              sections: r.sections.map((x) =>
+                                x.key === s.key ? { ...x, value: TBC, unsupportedLines: [] } : x,
+                              ),
+                            }))
+                          }
+                          className="rounded-full border border-border bg-card px-2.5 py-0.5 font-medium text-foreground hover:bg-secondary"
+                        >
+                          Replace with “{TBC}”
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            update((r) => ({
+                              ...r,
+                              sections: r.sections.map((x) =>
+                                x.key === s.key ? { ...x, edited: true, unsupportedLines: [] } : x,
+                              ),
+                            }))
+                          }
+                          className="rounded-full border border-border bg-card px-2.5 py-0.5 font-medium text-muted-foreground hover:text-foreground"
+                        >
+                          Keep anyway
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </dd>
               </div>
             )
@@ -215,7 +308,15 @@ export function DraftBriefTab({
           <CopyButton label="Copy brief + questions" variant="outline" getText={() => composeAll(result, branding)} />
           <button
             type="button"
-            onClick={createShare}
+            onClick={() => downloadBriefPdf(fromBriefResultToPdfInput(result, branding, currentApproval))}
+            className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium hover:bg-secondary"
+          >
+            <Download className="size-4" aria-hidden />
+            Download PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => void createShare()}
             disabled={sharing}
             className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium hover:bg-secondary disabled:opacity-60"
           >
@@ -225,9 +326,12 @@ export function DraftBriefTab({
         </div>
         {shareUrl && (
           <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 text-sm">
-            <p className="text-muted-foreground">
-              {linkCopied ? 'Link copied. ' : ''}The client sees a read-only brief and can approve it. The whole brief lives inside the link — nothing is stored on a server.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-muted-foreground">
+                {linkCopied ? 'Link copied. ' : ''}The client sees a read-only brief and can approve it.
+              </p>
+              {shareId && <Badge tone="neutral">Ref: {shareId}</Badge>}
+            </div>
             <div className="flex items-center gap-2">
               <input readOnly value={shareUrl} aria-label="Approval link" className="min-w-0 flex-1 truncate rounded-lg border border-input bg-background/60 px-3 py-1.5 text-xs" onFocus={(e) => e.target.select()} />
               <a href={shareUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">
@@ -238,6 +342,66 @@ export function DraftBriefTab({
         )}
         <p className="text-xs text-muted-foreground">Review the brief before sharing it with a client.</p>
       </div>
+
+      <Card className="flex flex-col gap-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <BadgeCheck className="size-4 text-confirmed" aria-hidden />
+            <h3 className="text-xs font-semibold uppercase tracking-[0.16em]">Saved approvals lookup</h3>
+          </div>
+          <span className="text-xs text-muted-foreground">{approvals.length} saved</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <input
+            value={lookupQuery}
+            onChange={(e) => {
+              setLookupQuery(e.target.value)
+              void runLookup(e.target.value)
+            }}
+            placeholder="Search by ref code (BR-...), client name, or brief title"
+            aria-label="Search saved approvals"
+            className="min-w-0 flex-1 rounded-full border border-input bg-background/60 px-4 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+          />
+          <button
+            type="button"
+            onClick={() => void runLookup(lookupQuery)}
+            disabled={lookingUp}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium hover:bg-secondary"
+          >
+            {lookingUp ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Search className="size-3.5" aria-hidden />}
+            Look up
+          </button>
+        </div>
+        {approvals.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            No approvals recorded yet. When a client approves a shared brief link, it appears here with a timestamp and reference code.
+          </p>
+        ) : (
+          <ul className="divide-y divide-border rounded-xl border border-border bg-background/40">
+            {approvals.slice(0, 8).map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-sm">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-accent">{a.id}</span>
+                    <span className="font-medium text-foreground">{a.briefTitle}</span>
+                    <Badge tone={a.status === 'approved' ? 'confirmed' : 'unclear'}>
+                      {a.status === 'approved' ? 'Approved' : 'Changes requested'}
+                    </Badge>
+                  </div>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    By {a.clientName} · {new Date(a.approvedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                  </p>
+                </div>
+                {a.shareUrl && (
+                  <a href={a.shareUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium hover:bg-secondary">
+                    View <ExternalLink className="size-3" aria-hidden />
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </div>
   )
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { Plus, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowRight, Plus, RefreshCw, Trash2, TriangleAlert } from 'lucide-react'
 import type { BriefResult, Requirement, RequirementStatus } from '@/lib/brief-types'
 import { cn } from '@/lib/utils'
 import { Badge, Card, EditableText, Quote, SectionTitle } from './primitives'
@@ -53,6 +53,29 @@ export function UnderstandingTab({ result, update, activeRequirementId, onActiva
                 </div>
                 <p className="leading-relaxed">{risk.explanation}</p>
                 {risk.quote && <Quote tone={risk.level === 'high' ? 'risk' : 'unclear'}>{risk.quote}</Quote>}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {result.mindChanges && result.mindChanges.length > 0 && (
+        <Card className="overflow-hidden">
+          <div className="flex items-center justify-between border-b border-border px-5 py-3">
+            <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em]">
+              <RefreshCw className="size-4 text-accent" aria-hidden /> Client changed their mind
+            </span>
+            <span className="text-sm text-muted-foreground">{result.mindChanges.length}</span>
+          </div>
+          <ul className="divide-y divide-border">
+            {result.mindChanges.map((mc) => (
+              <li key={mc.id} className="flex flex-col gap-2 px-5 py-4">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="line-through text-muted-foreground">{mc.earlier}</span>
+                  <ArrowRight className="size-3.5 text-accent" aria-hidden />
+                  <span className="font-medium text-foreground">{mc.updated}</span>
+                </div>
+                {mc.quote && <Quote tone="unclear">{mc.quote}</Quote>}
               </li>
             ))}
           </ul>
