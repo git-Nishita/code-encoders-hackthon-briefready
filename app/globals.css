@@ -110,7 +110,7 @@ body::before {
   mask-image: radial-gradient(ellipse 78% 68% at 50% 42%, #000 14%, transparent 100%);
 }
 
-body > * {
+body > :not(.fixed) {
   position: relative;
   z-index: 1;
 }
