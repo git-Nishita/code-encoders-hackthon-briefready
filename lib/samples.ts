@@ -11,4 +11,8 @@ export const SAMPLES = [
     label: 'Brand + packaging',
     text: `Hello, I run a small tea business (Leafline) and I'm finally launching online. I need a logo, colours and fonts, plus packaging design for 3 tea blends. I like earthy, premium but not boring. Also maybe some Instagram templates if that's something you do? I'd love to see a few options. Printing will be done by my supplier in Pune. Ideally everything before Diwali.`,
   },
+  {
+    label: 'Messy Hinglish chat',
+    text: `Bhaiya ek clean website chahiye next week tak, logo baad mein bhejunga 🙏 Home page aur services page bana dena. Budget abhi final nahi hai, pehle rough idea aur timeline bata do please.`,
+  },
 ] as const

@@ -230,14 +230,14 @@ export function BriefApp() {
             tells you what they didn&apos;t.
           </p>
           <ul className="mt-2 flex flex-col gap-2.5 text-sm">
-            <li className="flex items-center gap-2.5">
-              <span className="status-dot status-dot--confirmed size-2 rounded-full bg-confirmed" aria-hidden /> Confirmed points, each tied to a quote
+            <li className="preview-pill group flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl px-2.5 py-2">
+              <span className="status-dot status-dot--confirmed size-2 rounded-full bg-confirmed" aria-hidden /> <span>Confirmed points</span><code className="preview-example preview-example--confirmed">✓ “Launch in 3 weeks”</code>
             </li>
-            <li className="flex items-center gap-2.5">
-              <span className="status-dot status-dot--unclear size-2 rounded-full bg-unclear" aria-hidden /> Unclear wording like “modern” or “quickly”
+            <li className="preview-pill group flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl px-2.5 py-2">
+              <span className="status-dot status-dot--unclear size-2 rounded-full bg-unclear" aria-hidden /> <span>Unclear wording</span><code className="preview-example preview-example--unclear">⚠ “Make it modern”</code>
             </li>
-            <li className="flex items-center gap-2.5">
-              <span className="status-dot status-dot--missing size-2 rounded-full bg-muted-foreground" aria-hidden /> Missing decisions marked “To be confirmed”
+            <li className="preview-pill group flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl px-2.5 py-2">
+              <span className="status-dot status-dot--missing size-2 rounded-full bg-muted-foreground" aria-hidden /> <span>Missing decisions</span><code className="preview-example preview-example--missing">? Budget &amp; domain</code>
             </li>
           </ul>
         </div>

@@ -1,7 +1,7 @@
 'use client'
 
-import { useRef, useState } from 'react'
-import { ArrowRight, FileText, ImageIcon, Layers3, Mic, Paperclip, Palette, ShoppingBag, Sparkles, Square, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, FileText, ImageIcon, Layers3, MessageCircle, Mic, Paperclip, Palette, ShoppingBag, Sparkles, Square, X } from 'lucide-react'
 import { SAMPLES } from '@/lib/samples'
 import { cn } from '@/lib/utils'
 
@@ -13,6 +13,11 @@ export interface Attachment {
 }
 
 const MAX_BYTES = 5 * 1024 * 1024
+const PLACEHOLDERS = [
+  "Paste the client's message here — typos, emojis and all.",
+  "Hey, can you make the site feel more premium? Need it before launch if possible...",
+  'Bhaiya ek clean website chahiye next week tak, logo baad mein bhejunga 🙏',
+]
 
 type SpeechResultEvent = {
   results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>
@@ -76,9 +81,27 @@ export function IntakePanel({
   const transcriptRef = useRef('')
   const speechFailedRef = useRef(false)
   const speechStopPromiseRef = useRef<Promise<void> | null>(null)
+  const placeholderPausedRef = useRef(false)
   const [recording, setRecording] = useState(false)
   const [localError, setLocalError] = useState<string | null>(null)
   const [activeSample, setActiveSample] = useState<string | null>(null)
+  const [placeholderIndex, setPlaceholderIndex] = useState(0)
+  const [placeholderFading, setPlaceholderFading] = useState(false)
+  const [dragOver, setDragOver] = useState(false)
+  const [speechLanguage, setSpeechLanguage] = useState<'en' | 'hi'>('en')
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (placeholderPausedRef.current) return
+      setPlaceholderFading(true)
+      window.setTimeout(() => {
+        if (placeholderPausedRef.current) return
+        setPlaceholderIndex((current) => (current + 1) % PLACEHOLDERS.length)
+        setPlaceholderFading(false)
+      }, 220)
+    }, 3500)
+    return () => window.clearInterval(timer)
+  }, [])
 
   async function attachBlob(blob: Blob, name: string) {
     if (blob.size > MAX_BYTES) {
@@ -145,7 +168,7 @@ export function IntakePanel({
           const recognition = new SpeechRecognition()
           recognition.continuous = true
           recognition.interimResults = true
-          recognition.lang = navigator.language || 'en-US'
+          recognition.lang = speechLanguage === 'hi' ? 'hi-IN' : 'en-IN'
           recognition.onresult = (event) => {
             const finalParts: string[] = []
             const interimParts: string[] = []
@@ -214,10 +237,10 @@ export function IntakePanel({
     'Structuring deliverables...',
     'Finalizing brief...',
   ]
-  const sampleIcons = [Layers3, ShoppingBag, Palette]
+  const sampleIcons = [Layers3, ShoppingBag, Palette, MessageCircle]
 
   return (
-    <div className="intake-surface group/intake relative flex flex-col gap-5 rounded-3xl border border-white/10 bg-card p-5 shadow-[0_1px_2px_rgba(40,30,20,0.04)] transition-all duration-200 focus-within:border-accent/45 focus-within:shadow-[0_0_32px_rgba(217,138,108,0.13)] md:p-7">
+    <div className="intake-surface group/intake relative flex flex-col gap-5 rounded-3xl border border-white/10 bg-card p-5 shadow-[0_1px_2px_rgba(40,30,20,0.04)] transition-all duration-200 focus-within:border-emerald-500/40 md:p-7">
       <div>
         <label htmlFor="request" className="sr-only">
           Client request
@@ -230,10 +253,12 @@ export function IntakePanel({
             if (!recordingRef.current) recordingTextRef.current = e.target.value
             setActiveSample(null)
             if (localError) setLocalError(null)
+            placeholderPausedRef.current = true
           }}
           maxLength={12000}
-          placeholder="Paste the client's message here — typos, emojis and all."
-          className="intake-message min-h-56 w-full resize-y rounded-2xl border border-input bg-background/60 p-4 text-[15px] leading-relaxed outline-none transition-all duration-200 placeholder:text-muted-foreground focus-visible:border-accent/60 focus-visible:ring-2 focus-visible:ring-accent/20"
+          onFocus={() => { placeholderPausedRef.current = true; setPlaceholderFading(false) }}
+          placeholder={PLACEHOLDERS[placeholderIndex]}
+          className={cn('intake-message min-h-56 w-full resize-y rounded-2xl border border-input bg-background/60 p-4 text-[15px] leading-relaxed outline-none transition-all duration-200 placeholder:text-muted-foreground focus-visible:border-emerald-500/60 focus-visible:ring-4 focus-visible:ring-emerald-500/10', placeholderFading && 'placeholder-fading')}
         />
         {shortInput && <p role="status" className="mt-2 rounded-xl border border-unclear/30 bg-unclear/10 px-3 py-2 text-sm text-foreground">Add at least 15 characters so BriefReady can find real requirements, or pick a sample inquiry below.</p>}
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -251,29 +276,45 @@ export function IntakePanel({
               e.target.value = ''
             }}
           />
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            disabled={loading || recording}
-            className="intake-action inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-foreground transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/35 hover:bg-secondary"
+          <div
+            role="group"
+            aria-label="Attachment dropzone"
+            onDragOver={(event) => { event.preventDefault(); if (!loading && !recording) setDragOver(true) }}
+            onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragOver(false) }}
+            onDrop={(event) => {
+              event.preventDefault()
+              setDragOver(false)
+              if (loading || recording) return
+              const file = event.dataTransfer.files[0]
+              if (file) attachBlob(file, file.name)
+            }}
+            className={cn('attachment-dropzone flex flex-wrap items-center gap-1.5 rounded-2xl border border-dashed p-1.5 transition-all duration-200', dragOver ? 'is-dragging border-emerald-500/60 bg-emerald-500/10 ring-4 ring-emerald-500/10' : 'border-border/70 bg-background/25')}
           >
-            <Paperclip className="size-3.5" aria-hidden />
-            Screenshot, PDF or audio
-          </button>
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              disabled={loading || recording}
+              className="intake-action inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-foreground transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-500/50 hover:bg-secondary"
+            >
+              <Paperclip className="size-3.5" aria-hidden />
+              Screenshot, PDF or audio
+            </button>
+            <button
+              type="button"
+              onClick={toggleRecording}
+              disabled={loading}
+              aria-pressed={recording}
+              className={cn(
+                'intake-action inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 transition-all duration-200 hover:-translate-y-0.5',
+                recording ? 'border-risk/40 bg-risk/10 text-risk' : 'border-border bg-card text-foreground hover:border-emerald-500/50 hover:bg-secondary',
+              )}
+            >
+              {recording ? <Square className="size-3.5 fill-current" aria-hidden /> : <Mic className="size-3.5" aria-hidden />}
+              {recording ? 'Stop recording' : 'Record voice note'}
+            </button>
+            <span className={cn('px-1 text-xs text-emerald-100/80 transition-opacity', dragOver ? 'opacity-100' : 'sr-only')}>Drop file to attach</span>
+          </div>
           <span className="text-xs text-muted-foreground">Max 5 MB</span>
-          <button
-            type="button"
-            onClick={toggleRecording}
-            disabled={loading}
-            aria-pressed={recording}
-            className={cn(
-              'intake-action inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 transition-all duration-200',
-              recording ? 'border-risk/40 bg-risk/10 text-risk' : 'border-border bg-card text-foreground hover:bg-secondary',
-            )}
-          >
-            {recording ? <Square className="size-3.5 fill-current" aria-hidden /> : <Mic className="size-3.5" aria-hidden />}
-            {recording ? 'Stop recording' : 'Record voice note'}
-          </button>
           {(text || attachment) && !loading && !recording && <button type="button" onClick={() => { setLocalError(null); onStartFresh() }} className="ml-auto rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground">Start fresh</button>}
         </div>
         {recording && <p className="mt-2 text-xs text-muted-foreground" role="status">Your words will appear here as you speak. Audio recording is kept as a fallback.</p>}
@@ -296,7 +337,7 @@ export function IntakePanel({
       </div>
 
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Or load a sample inquiry</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Try an instant demo:</p>
         <div className="mt-2.5 flex flex-wrap gap-2">
           {SAMPLES.map((s, index) => {
             const SampleIcon = sampleIcons[index] ?? Sparkles
@@ -310,10 +351,12 @@ export function IntakePanel({
                 setActiveSample(s.label)
               }}
               className={cn(
-                'sample-chip group inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md',
+                'sample-chip group inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-500/45 hover:shadow-md',
                 activeSample === s.label
                   ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-border bg-card text-foreground hover:bg-secondary',
+                  : s.label === 'Messy Hinglish chat'
+                    ? 'sample-chip--hinglish border-amber-500/30 bg-amber-500/[0.06] text-foreground hover:border-amber-400/70 hover:bg-amber-500/10'
+                    : 'border-border bg-card text-foreground hover:bg-secondary',
               )}
             >
               <SampleIcon className="size-3.5 transition-transform duration-200 group-hover:rotate-[-8deg]" aria-hidden />
@@ -324,16 +367,29 @@ export function IntakePanel({
       </div>
 
       <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-2.5">
+          <label className="sr-only" htmlFor="speech-language">Voice note language</label>
+          <select
+            id="speech-language"
+            value={speechLanguage}
+            onChange={(event) => setSpeechLanguage(event.target.value as 'en' | 'hi')}
+            disabled={loading || recording}
+            className="h-12 min-w-32 rounded-full border border-border bg-secondary/70 px-4 text-sm font-medium text-foreground outline-none transition-all focus-visible:border-emerald-500/60 focus-visible:ring-4 focus-visible:ring-emerald-500/10 disabled:opacity-60"
+          >
+            <option value="en">EN</option>
+            <option value="hi">Hinglish</option>
+          </select>
         <button
           type="button"
           onClick={onSubmit}
           disabled={!canSubmit}
-          className={cn('hero-cta inline-flex h-12 items-center justify-center gap-2 rounded-full px-6 font-bold transition-all duration-200 disabled:cursor-not-allowed', hasContent ? 'bg-[#D98A6C] text-[#14110F] shadow-[0_5px_18px_rgba(217,138,108,0.18)] hover:-translate-y-0.5 hover:bg-[#e59a7c] hover:shadow-[0_8px_24px_rgba(217,138,108,0.28)]' : 'bg-secondary text-muted-foreground')}
+          className={cn('hero-cta inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full px-6 font-bold transition-all duration-200 disabled:cursor-not-allowed', hasContent ? 'bg-emerald-500 text-[#07120e] shadow-[0_5px_22px_rgba(16,185,129,0.22)] hover:-translate-y-0.5 hover:bg-emerald-400 hover:shadow-[0_8px_28px_rgba(16,185,129,0.32)]' : 'border border-white/10 bg-[#292b29] text-[#8b928e]')}
         >
-          {loading ? <span className="size-4 animate-pulse rounded-full border-2 border-[#14110F]/30 border-t-[#14110F]" aria-hidden /> : <Sparkles className="size-4" aria-hidden />}
-          {loading ? 'Building your brief…' : 'Build the brief'}
+          {loading ? <span className="size-4 animate-pulse rounded-full border-2 border-[#07120e]/30 border-t-[#07120e]" aria-hidden /> : <Sparkles className="size-4" aria-hidden />}
+          {loading ? 'Extracting brief…' : 'Extract Brief'}
           {!loading && <ArrowRight className="size-4" aria-hidden />}
         </button>
+        </div>
         {loading && (
           <div role="status" aria-live="polite" className="rounded-2xl border border-accent/20 bg-accent/5 px-4 py-3">
             <div className="mb-2 flex items-center justify-between gap-3 text-xs font-medium text-foreground">

@@ -116,15 +116,33 @@ body > * {
 }
 
 .intake-surface {
+  --background: #111010;
+  --foreground: #f4eee7;
+  --card: #191817;
+  --card-foreground: #f4eee7;
+  --secondary: #292725;
+  --secondary-foreground: #f4eee7;
+  --muted: #292725;
+  --muted-foreground: #aaa097;
+  --border: rgba(255, 255, 255, 0.1);
+  --input: rgba(255, 255, 255, 0.13);
+  --accent: #10b981;
+  --accent-foreground: #07120e;
+  --ring: #10b981;
+  --primary: #10b981;
+  --primary-foreground: #07120e;
+  --confirmed: #4ade80;
+  --unclear: #fbbf24;
+  --risk: #ef7668;
   isolation: isolate;
-  border-color: color-mix(in srgb, var(--foreground) 11%, transparent);
-  background-color: color-mix(in srgb, var(--card) 96%, white 4%);
-  background-image: linear-gradient(145deg, color-mix(in srgb, var(--card) 96%, white 4%), var(--card) 64%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 22px 64px rgba(27, 19, 14, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: #191817;
+  background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.035), transparent 48%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 22px 64px rgba(27, 19, 14, 0.2);
 }
 
 .dark .intake-surface {
-  background-color: rgba(20, 20, 19, 0.94);
+  background-color: #191817;
   background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.035), transparent 44%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 24px 68px rgba(0, 0, 0, 0.28);
 }
@@ -137,9 +155,9 @@ body > * {
   content: '';
   opacity: 0.8;
   background:
-    radial-gradient(ellipse at 42% 46%, rgba(74, 222, 128, 0.09), transparent 52%),
-    radial-gradient(ellipse at 74% 58%, rgba(251, 191, 36, 0.075), transparent 54%);
-  filter: blur(18px);
+    radial-gradient(circle at center, rgba(16, 185, 129, 0.07), transparent 70%),
+    radial-gradient(ellipse at 82% 18%, rgba(251, 191, 36, 0.055), transparent 58%);
+  filter: blur(22px);
   transition: opacity 500ms ease;
 }
 
@@ -184,14 +202,55 @@ body > * {
 }
 
 .intake-message {
-  background-color: color-mix(in srgb, var(--background) 72%, var(--card) 28%);
-  box-shadow: inset 0 1px 2px rgba(20, 17, 15, 0.06);
+  color: #f4eee7;
+  border-color: rgba(255, 255, 255, 0.1);
+  background-color: #111010;
+  box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.3), inset 0 1px 1px rgba(255, 255, 255, 0.025);
+}
+
+.intake-message::placeholder {
+  transition: opacity 220ms ease;
+}
+
+.intake-message.placeholder-fading::placeholder {
+  opacity: 0;
 }
 
 .intake-message:focus-visible {
-  background-color: var(--card);
-  box-shadow: inset 0 1px 2px rgba(20, 17, 15, 0.05), 0 0 0 4px color-mix(in srgb, var(--accent) 10%, transparent), 0 10px 30px rgba(20, 17, 15, 0.08);
+  background-color: #111010;
+  border-color: rgba(16, 185, 129, 0.6);
+  box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.3), 0 0 0 4px rgba(16, 185, 129, 0.1);
   transform: translateY(-1px);
+}
+
+.preview-pill {
+  border: 1px solid transparent;
+  transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+
+.preview-pill:hover {
+  transform: translateX(3px);
+  border-color: color-mix(in srgb, var(--foreground) 9%, transparent);
+  background-color: color-mix(in srgb, var(--card) 72%, transparent);
+}
+
+.preview-example {
+  margin-left: auto;
+  border: 1px solid color-mix(in srgb, var(--foreground) 10%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--card) 68%, transparent);
+  padding: 0.25rem 0.55rem;
+  color: var(--muted-foreground);
+  font: 500 0.7rem/1.25 ui-monospace, SFMono-Regular, Menlo, monospace;
+  transition: color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.preview-pill:hover .preview-example--confirmed { color: var(--confirmed); border-color: color-mix(in srgb, var(--confirmed) 42%, transparent); box-shadow: 0 0 16px color-mix(in srgb, var(--confirmed) 12%, transparent); }
+.preview-pill:hover .preview-example--unclear { color: var(--unclear); border-color: color-mix(in srgb, var(--unclear) 42%, transparent); box-shadow: 0 0 16px color-mix(in srgb, var(--unclear) 12%, transparent); }
+.preview-pill:hover .preview-example--missing { color: var(--foreground); border-color: color-mix(in srgb, var(--foreground) 30%, transparent); box-shadow: 0 0 16px color-mix(in srgb, var(--foreground) 8%, transparent); }
+
+.attachment-dropzone.is-dragging {
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.1), 0 0 28px rgba(16, 185, 129, 0.12);
 }
 
 .intake-action:hover,
@@ -200,12 +259,12 @@ body > * {
 }
 
 .hero-cta:not(:disabled) {
-  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.18), transparent 52%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 9px 24px rgba(217, 138, 108, 0.16);
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.2), transparent 52%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 9px 24px rgba(16, 185, 129, 0.22);
 }
 
 .hero-cta:not(:disabled):hover {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 12px 34px rgba(217, 138, 108, 0.28), 0 0 28px rgba(217, 138, 108, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 12px 34px rgba(16, 185, 129, 0.28), 0 0 28px rgba(16, 185, 129, 0.12);
 }
 
 .page-enter > div:first-child > * {

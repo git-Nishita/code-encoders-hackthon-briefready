@@ -13,8 +13,9 @@ export function SiteHeader() {
           <span className="font-serif text-2xl tracking-tight">BriefReady</span>
         </a>
         <div className="flex items-center gap-2.5">
-          <span className="hidden rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground sm:inline-flex">
-            No account needed
+          <span className="hidden items-center gap-2 rounded-full border border-emerald-500/15 bg-emerald-500/5 px-3 py-1 text-xs font-medium text-foreground sm:inline-flex">
+            <span className="status-live-dot size-1.5" aria-hidden />
+            <span>⚡ Instant brief <span className="text-muted-foreground">• No login</span></span>
           </span>
           <GuideButton />
           <ThemeToggle />
